@@ -53,7 +53,7 @@ ok "a second up changes nothing"
 
 echo "# edited" >> config/registra/registra.yaml
 ids > before; run restart || fail restart; ids > after
-[ "$(diff before after | sed -n 's/^> \([a-z-]*\) .*/\1/p')" = registra ] || fail "restart touched something else: $(diff before after)"
+[ "$(comm -13 before after | cut -d' ' -f1)" = registra ] || fail "restart touched something else: $(comm -3 before after)"
 ok "an edited file restarts only its app"
 
 sed -i.bak 's/^ATUALIZA_CENTRAL_TOKEN=.*/ATUALIZA_CENTRAL_TOKEN=vo1_wrong/' state/secrets.env; rm state/secrets.env.bak
@@ -72,7 +72,8 @@ grep -q './vigia smtp-password' out || fail "it does not say how to give the mai
 echo "SMTP_PASSWORD=first-mail-password" >> state/secrets.env; run connect || fail "connect with mail"
 one=$(smtp); grep -qE '^[0-9]+:ACTIVE:mail.vigia.test:587$' <<<"$one" || fail "mail at the sign-in: $one"
 sed -i.bak 's/^SMTP_PASSWORD=.*/SMTP_PASSWORD=second-mail-password/' state/secrets.env; rm state/secrets.env.bak; run connect || fail "connect with another password"
-sleep 2; two=$(smtp); grep -qE '^[0-9]+:ACTIVE:mail.vigia.test:587$' <<<"$two" && [ "$one" != "$two" ] || fail "the old mail account stayed: $one, $two"
+sleep 2; two=$(smtp); grep -qE '^[0-9]+:ACTIVE:mail.vigia.test:587$' <<<"$two" || fail "mail at the sign-in, the second time: $two"
+[ "$one" != "$two" ] || fail "the old mail account stayed: $one"
 ok "the mail account is made, and made again when its password changes"
 
 run backup || fail backup
