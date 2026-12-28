@@ -48,6 +48,7 @@ def prepare():
         os.makedirs(path(d), exist_ok=True)
         os.chmod(path(d), 0o755)   # read by the containers' own users; state/ above them is 0700
     os.chmod(path("state"), 0o700)
+    os.chmod(path("Caddyfile"), 0o644)   # Caddy reads it as another user, whatever the umask of the clone
     if not os.path.exists(path("state/versions")):
         write("state/versions", open(path("versions")).read())
     versions = read_env("state/versions")
