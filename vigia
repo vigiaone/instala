@@ -33,6 +33,9 @@ py() {
 installed() { [ -f state/compose.env ] && [ -f state/done/installed ]; }
 need() { installed || die "nothing is installed here: $ME up"; }
 modules() { val COMPOSE_PROFILES state/compose.env | tr ',' ' '; }
+services() { # MODULE: its services
+  case $1 in monitora|registra) echo "$1";; valida) echo "valida valida-worker valida-scanner";; *) echo "$1 $1-worker";; esac
+}
 has() { case " $(modules) " in *" $1 "*) ;; *) return 1;; esac; }
 secret() { # KEY VALUE: into the secrets, replacing
   { grep -v "^$1=" state/secrets.env || true; printf '%s=%s\n' "$1" "$2"; } > state/secrets.env.tmp
@@ -67,6 +70,9 @@ check() {
   if grep -qE '^MODULES=.*monitora' vigia.conf 2>/dev/null && [ "$(uname -s)" = Linux ] && ! command -v crontab >/dev/null; then
     echo "  FAIL cron: monitora measures from this machine's crontab (Debian: apt install cron)"; bad=1
   fi
+  if grep -qE '^MODULES=.*valida' vigia.conf 2>/dev/null && [ "$mem" -lt 3700 ]; then
+    echo "  warn valida: its scanner may take up to 2 GB while it tests; 4 GB of memory is safer"
+  fi
   py check || bad=1
   return $bad
 }
@@ -75,6 +81,11 @@ validate() { # each app reads its own settings before anything restarts
   local out
   if has rastreia; then out=$(dc run --rm --no-deps -T rastreia config check /config/rastreia.yaml 2>&1) || die "config/rastreia/rastreia.yaml: $out"; fi
   if has atualiza; then out=$(dc run --rm --no-deps -T atualiza config check /config/atualiza.yaml 2>&1) || die "config/atualiza/atualiza.yaml: $out"; fi
+  local m
+  for m in fareja inspeciona valida atende; do   # any command reads the settings first; this one only lists
+    has "$m" || continue
+    out=$(dc run --rm --no-deps -T "$m-worker" token list 2>&1) || die "config/$m/$m.yaml: $out"
+  done
 }
 
 database() {
@@ -108,6 +119,17 @@ tokens() { # an installation at the central panel for each module, and its token
     dc exec -T centraliza /centraliza install url "$id" "https://$m.$(val DOMAIN state/compose.env)" >/dev/null
     echo "  $m reports to the central panel"
   done
+}
+
+scanner_token() { # valida's scanner asks the panel for work with a token that does only that
+  has valida && [ -z "$(val VALIDA_SCANNER_TOKEN state/secrets.env)" ] || return 0
+  local id t
+  dc up -d --wait valida
+  for id in $(dc exec -T valida /valida token list | awk '$2=="instala-scanner" {print $1}'); do dc exec -T valida /valida token revoke "$id" >/dev/null; done
+  t=$(dc exec -T valida /valida token add instala-scanner --by instala --days 0 --scope scan:run) && [ -n "$t" ] || die "valida gave no token for its scanner"
+  secret VALIDA_SCANNER_TOKEN "$t"
+  py setup prepare
+  echo "  valida's scanner takes work from its panel"
 }
 
 runner() { # monitora run, on this host
@@ -163,10 +185,9 @@ up() {
   step "settings and secrets"
   py setup prepare
   local m
-  for m in monitora rastreia atualiza registra; do   # one you took out of MODULES stops; its data stays
-    has "$m" && continue
-    dc --profile "$m" rm -sf "$m" >/dev/null 2>&1
-    case $m in rastreia|atualiza) dc --profile "$m" rm -sf "$m-worker" >/dev/null 2>&1;; esac
+  for m in monitora rastreia atualiza registra fareja inspeciona valida atende; do   # one you took out of MODULES stops; its data stays
+    # shellcheck disable=SC2046
+    has "$m" || dc --profile "$m" rm -sf $(services "$m") >/dev/null 2>&1
   done
   dc pull -q --ignore-buildable
   dc run --rm --no-deps -T volumes-init
@@ -190,6 +211,7 @@ up() {
     dc run --rm --no-deps -T rastreia-worker --init >state/rastreia-init.log 2>&1 || die "rastreia's first check failed: state/rastreia-init.log"
     touch state/done/rastreia
   fi
+  scanner_token
   dc up -d --wait --remove-orphans
   step "does it work?"
   VERIFY_WAIT=${VERIFY_WAIT:-120} PY_NET=vigia_web py verify
@@ -224,10 +246,12 @@ connect() {
   PY_NET=vigia_web py central < state/setup.pat
   for m in $(PY_NET=vigia_web py verify refused); do
     echo "  $m: its token is not accepted, making another"
+    if [ "$m" = valida-scanner ]; then secret VALIDA_SCANNER_TOKEN ""; continue; fi
     secret "$(tr '[:lower:]' '[:upper:]' <<<"$m")_CENTRAL_TOKEN" ""
   done
   tokens
   py setup prepare
+  scanner_token
   dc up -d --wait
   runner
   VERIFY_WAIT=30 PY_NET=vigia_web py verify
@@ -239,14 +263,16 @@ status() {
   echo; PY_NET=vigia_web py verify
 }
 
-DBS="zitadel centraliza monitora rastreia atualiza registra"
-VOLUMES="caddy pat-login centraliza monitora rastreia atualiza atualiza-worker registra"
+DBS="zitadel centraliza monitora rastreia atualiza registra fareja inspeciona valida atende"
+VOLUMES="caddy pat-login centraliza monitora rastreia atualiza atualiza-worker registra fareja inspeciona valida atende"
+exists() { [ "$(psql_ -d postgres -Atc "SELECT count(*) FROM pg_database WHERE datname='$1'")" = 1 ]; }
 backup() {
   need; lock
   local to d; to=backups/$(date +%Y%m%d-%H%M%S)
   rm -rf backups/*.partial   # one that stopped halfway: not a backup, and it holds secrets
   mkdir -p "$to.partial"
   for d in $DBS; do
+    exists "$d" || continue   # a module newer than this installation: `up` makes its database
     dc exec -T postgres pg_dump -U postgres -Fc "$d" > "$to.partial/$d.dump"
     dc exec -T postgres pg_restore -l < "$to.partial/$d.dump" >/dev/null || die "$d: the copy can't be read"
   done
@@ -265,7 +291,7 @@ restore() {
   local from=${1:-} yes=${2:-} f d ts answer; from=${from%/}
   [ -n "$from" ] || die "which one? $ME restore backups/<date>"
   for f in files.tar volumes.tar versions; do [ -s "$from/$f" ] || die "$from has no $f"; done
-  for d in $DBS; do [ -s "$from/$d.dump" ] || die "$from has no $d.dump"; done
+  for d in zitadel centraliza; do [ -s "$from/$d.dump" ] || die "$from has no $d.dump"; done
   docker_ok; lock; ts=$(date +%Y%m%d%H%M%S)
   if installed; then
     if [ "$yes" != --yes ]; then
@@ -289,6 +315,7 @@ restore() {
       psql_ -d postgres -c "ALTER DATABASE $d RENAME TO ${d}_before_$ts"
     fi
     psql_ -d postgres -c "CREATE DATABASE $d OWNER $d" -c "REVOKE CONNECT ON DATABASE $d FROM PUBLIC"
+    [ -s "$from/$d.dump" ] || { echo "  $d: not in this backup, starts empty"; continue; }
     dc exec -T postgres pg_restore -U postgres --exit-on-error -d "$d" < "$from/$d.dump"
     echo "  $d"
   done

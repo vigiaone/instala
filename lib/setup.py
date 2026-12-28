@@ -6,7 +6,7 @@
 """
 import hashlib, json, os, secrets, sys
 
-from common import MODULES, conf, die, fixed, generated, path, read_env, write, write_env
+from common import MODULES, MORE, conf, die, fixed, generated, path, read_env, write, write_env
 
 DATABASES = ["zitadel", "centraliza"] + MODULES
 
@@ -51,7 +51,10 @@ def prepare():
     os.chmod(path("Caddyfile"), 0o644)   # Caddy reads it as another user, whatever the umask of the clone
     if not os.path.exists(path("state/versions")):
         write("state/versions", open(path("versions")).read())
-    versions = read_env("state/versions")
+    # what this installation runs; an image it never had (a new module's) comes from the new file
+    versions = {**read_env("versions"), **read_env("state/versions")}
+    if versions != read_env("state/versions"):
+        write("state/versions", "".join(f"{k}={v}\n" for k, v in versions.items()))
     names = (c["ADMIN_NAME"].split(None, 1) + ["-"])[:2]
     profiles = ",".join(c["modules"])
     write_env("state/compose.env", {
@@ -101,6 +104,11 @@ def prepare():
         e(f"{m}-worker", {f"{M}_DB": dsn(m), f"{M}_WORKER_KEY": s[f"{M}_WORKER_KEY"], "VIGIA_CENTRAL_TOKEN": got(f"{M}_CENTRAL_TOKEN")})
         extra(f"{m}-worker")
     extra("registra")
+    for m in MORE:
+        M = m.upper()
+        e(f"{m}-worker", {f"{M}_DB": dsn(m), "VIGIA_CENTRAL_TOKEN": got(f"{M}_CENTRAL_TOKEN")})
+        extra(f"{m}-worker")
+    e("valida-scanner", {"VALIDA_SCANNER_TOKEN": got("VALIDA_SCANNER_TOKEN")})   # nothing else: it talks to strangers
 
 
 def extra(name):
@@ -168,8 +176,7 @@ invites_service:
 """)
 
     def auth(m):
-        generated(f"config/{m}/auth.yaml", f"""# {m}'s sign-in: the same as the central panel's. Written by ./vigia up; yours to edit.
-auth:
+        return f"""auth:
   providers:
     - id: vigia
       type: oidc
@@ -182,7 +189,7 @@ auth:
       roles_org: "{z['org']}"
       roles: {{owner: admin, admin: admin, editor: editor, viewer: viewer}}
       end_session: true
-""")
+"""
 
     central = lambda pad: "".join(pad + x + "\n" for x in ("vigia_central:", f"  url: {vigia}", "  token_env: VIGIA_CENTRAL_TOKEN"))
     name = lambda m: f"{m} ({c['ORG_SLUG']})"
@@ -282,8 +289,64 @@ sign_in:
   providers_file: /config/auth.yaml
 {central('')}instance_name: {name('registra')}
 """}
+    # the additional ones share their first and last keys, the sign-in among them
+    more = lambda m, own: f"""base_url: {url(m)}
+lang: {c['LANGUAGE']}
+timezone: {c['TIMEZONE']}
+trusted_proxies: ["{c['SUBNET']}"]
+{central('')}instance: {name(m)}
+
+{own}
+{auth(m)}"""
+    texts |= {
+        "fareja": more("fareja", """# The forges to look at. Each needs a read-only token of an administrator, in
+# config/fareja-worker.env under the name token_env gives:
+#   gitlab: read_api, read_repository
+#   forgejo: read:admin, read:repository, read:user, read:organization
+forges: []
+#  - name: gitlab
+#    kind: gitlab                     # gitlab | forgejo
+#    url: https://gitlab.example.org
+#    token_env: FAREJA_GITLAB_TOKEN
+#    trusted: [ours/]                 # path prefixes of your own projects
+"""),
+        "inspeciona": more("inspeciona", """# The clusters that may deliver here. What reads each one runs in it: see the README of instala,
+# "Inspeciona".
+clusters:
+  - name: main
+"""),
+        "valida": more("valida", f"""# What may be tested: an address has to be in one of these domains, or inside one. Only what is
+# yours, or what you have permission to test. The targets themselves are on the panel.
+targets:
+  domains: [{c['DOMAIN']}]
+
+# ceilings: what you set on the panel stays below them
+scan:
+  window: "01:00-06:00"
+  max_rate: 20
+
+scanner:
+  url: http://valida:8080
+  token_env: VALIDA_SCANNER_TOKEN
+"""),
+        "atende": more("atende", """every_minutes: 10
+
+# Where the work is done, and the forges with the mirrors. Their tokens go in
+# config/atende-worker.env, under the name token_env gives; without one, only what is public is read.
+# gitlab:
+#   url: https://gitlab.example.org
+sources: []
+#  - name: github
+#    kind: github                     # github | forgejo (with url:)
+#    token_env: ATENDE_GITHUB_TOKEN
+repos: []
+#  - name: app
+#    gitlab: group/app
+#    mirrors: {github: example/app}
+""")}
     for m in c["modules"]:
-        auth(m)
+        if m not in MORE:   # these keep the sign-in in a file of its own
+            generated(f"config/{m}/auth.yaml", f"# {m}'s sign-in: the same as the central panel's. Written by ./vigia up; yours to edit.\n" + auth(m))
         generated(f"config/{m}/{m}.yaml", HEAD.format(app=m) + texts[m])
 
 

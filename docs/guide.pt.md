@@ -5,7 +5,8 @@ que você escolher, um PostgreSQL e HTTPS para todos. O [README](../README.md), 
 
 ## 1. Do que você precisa
 
-- Uma máquina Linux (amd64 ou arm64) com 2 GB de memória, 4 de preferência, e 10 GB de disco.
+- Uma máquina Linux (amd64 ou arm64) com 2 GB de memória, 4 de preferência (e mais seguro com o
+  `valida`), e 10 GB de disco.
 - Docker com Compose 2.24 ou mais novo, git e cron, e um usuário que possa usar o Docker.
 - Um registro DNS `*.seu-dominio` apontando para a máquina, com as portas 80 e 443 abertas para a
   internet: é por elas que o Let's Encrypt confere os certificados. Numa rede fechada, use `TLS=internal`.
@@ -41,6 +42,12 @@ fator e apague o arquivo.
 | `rastreia.seu-dominio` | tem algo vulnerável? |
 | `atualiza.seu-dominio` | tem algo desatualizado? |
 | `registra.seu-dominio` | o que foi atualizado? |
+| `fareja.seu-dominio` | alguém abusando do seu GitLab ou Forgejo? |
+| `inspeciona.seu-dominio` | o cluster Kubernetes está seguro? |
+| `valida.seu-dominio` | o que um estranho acharia nos seus endereços web? |
+| `atende.seu-dominio` | alguém esperando resposta nos seus espelhos? |
+
+Os quatro últimos são adicionais: só entram se você colocar em `MODULES`.
 
 ## 4. Deixe com a sua cara
 
@@ -51,6 +58,18 @@ As configurações de cada módulo estão em `config/<módulo>/<módulo>.yaml`. 
   contêiner, pelo cron, porque usa as suas chaves SSH.
 - **rastreia**: os produtos que você usa.
 - **atualiza**: o que ele acompanha, e as máquinas ou o repositório que ele lê.
+
+Os adicionais sobem funcionando, mas vazios: diga a cada um o que olhar.
+
+- **fareja**: as suas forjas, em `forges`, e o token de leitura de um administrador de cada uma em
+  `config/fareja-worker.env`. A primeira ronda é à meia-noite; no painel dá para pedir uma antes.
+- **inspeciona**: quem lê o cluster roda dentro dele e entrega neste painel. Os passos estão no README, em
+  *The additional modules*.
+- **valida**: em `targets.domains`, os domínios que podem ser testados. Ele começa com o seu. Teste só o
+  que é seu ou o que você tem permissão para testar. Os alvos se cadastram no painel, e os testes rodam
+  entre 1h e 6h.
+- **atende**: em `sources` e `repos`, os espelhos dos seus repositórios. Sem token, lê só o que é público. Ele
+  não responde a ninguém, a menos que você ligue o `replies`.
 
 Segredos extras, como o token de um bot, vão em `config/<serviço>.env`, com `chmod 600`. A lista está no
 README, em *Settings*.

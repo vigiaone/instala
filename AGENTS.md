@@ -40,4 +40,7 @@ installation, and removes only what it made.
    database; `FIRSTINSTANCE_*` counts only on the first start; what was just made may be missing from a
    search for a moment, so use the id the creation returns.
 9. Change `versions` only with `tests/e2e.sh` green: the modules' settings have strict keys.
-10. English in the repository; Portuguese only in `docs/guide.pt.md`, which changes with the README.
+10. A module is in `common.MODULES`, `setup.py`, `compose.yml` (service, volume, Caddy's alias, `volumes-init`),
+    `versions` and, in `vigia`, `services`, `up`, `DBS` and `VOLUMES`. An installation older than the module has
+    neither its image nor its database: `backup` and `restore` cope with that.
+11. English in the repository; Portuguese only in `docs/guide.pt.md`, which changes with the README.

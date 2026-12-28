@@ -79,10 +79,37 @@ class Written(Case):
         s = self.env("state/secrets.env")
         for who, never in (("monitora", ["RASTREIA_SECRET", "DB_ZITADEL", "ZITADEL_MASTERKEY", "INVITES_TOKEN"]),
                            ("rastreia", ["RASTREIA_WORKER_KEY"]), ("atualiza", ["ATUALIZA_WORKER_KEY"]),
-                           ("invites", ["DB_CENTRALIZA", "CENTRALIZA_SECRET"]), ("login", ["ZITADEL_MASTERKEY"])):
+                           ("invites", ["DB_CENTRALIZA", "CENTRALIZA_SECRET"]),
+                           ("fareja-worker", ["FAREJA_SECRET", "FAREJA_AUTH_KEY"]), ("atende-worker", ["ATENDE_SECRET", "ATENDE_AUTH_KEY"]), ("login", ["ZITADEL_MASTERKEY"])):
             text = self.read(f"state/env/{who}.env")
             for k in never:
                 self.assertNotIn(s[k], text, f"{who} holds {k}")
+
+    def test_the_scanner_holds_one_token(self):
+        self.run_("prepare")
+        self.assertEqual(list(self.env("state/env/valida-scanner.env")), ["VALIDA_SCANNER_TOKEN"])
+
+    def test_an_older_installation_learns_the_new_images(self):
+        self.run_("prepare")
+        old = "".join(x + "\n" for x in self.read("state/versions").splitlines() if not x.startswith("FAREJA_")).replace(
+            "REGISTRA_IMAGE=", "REGISTRA_IMAGE=old/")
+        with open(self.p("state/versions"), "w") as f:
+            f.write(old)
+        self.run_("prepare")
+        now = self.env("state/compose.env")
+        self.assertIn("/fareja:", now["FAREJA_IMAGE"])
+        self.assertTrue(now["REGISTRA_IMAGE"].startswith("old/"))   # until ./vigia upgrade
+
+    def test_every_module_has_its_settings(self):
+        every = "monitora rastreia atualiza registra fareja inspeciona valida atende"
+        self.conf(MODULES=every)
+        self.run_("prepare"); self.central(); self.run_("settings")
+        for m in every.split():
+            text = self.read(f"config/{m}/{m}.yaml")
+            self.assertIn(f"https://{m}.vigia.test", text)
+            both = text + (self.read(f"config/{m}/auth.yaml") if os.path.exists(self.p(f"config/{m}/auth.yaml")) else "")
+            self.assertEqual(both.count(f"client_id_env: {m.upper()}_LOGIN_CLIENT_ID"), 1)
+            self.assertNotIn("{c[", both)
 
     def test_own_secrets_are_added_never_replaced(self):
         self.run_("prepare")
@@ -124,7 +151,7 @@ class Written(Case):
         self.run_("prepare")
         sql = self.run_("sql")
         self.assertNotRegex(sql, r"(?i)\bdrop\b")
-        self.assertEqual(sql.count("WHERE NOT EXISTS"), 12)
+        self.assertEqual(sql.count("WHERE NOT EXISTS"), 20)
 
 
 class Compose(unittest.TestCase):
@@ -138,6 +165,11 @@ class Compose(unittest.TestCase):
         outside = [p for p in ports if p.startswith("${BIND_ADDRESS}")]
         self.assertEqual(len(outside), 3)
         self.assertEqual([p for p in ports if p not in outside and re.match(r"[\d$]", p) and not p.startswith("127.0.0.1:")], [])
+
+    def test_the_scanner_sees_no_other_service(self):
+        block = self.text.split("\n  valida-scanner:\n")[1].split("\n\n")[0]
+        self.assertIn("networks: [scan]", block)
+        self.assertEqual(len(re.findall(r"networks: \[.*\bscan\b.*\]", self.text)), 2)   # it and valida
 
     def test_versions_are_pinned(self):
         with open(os.path.join(REPO, "versions")) as f:

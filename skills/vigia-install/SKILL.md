@@ -1,6 +1,6 @@
 ---
 name: vigia-install
-description: Installs the whole Vigia stack (central panel, sign-in, monitora, rastreia, atualiza, registra) on one machine with Docker, using this repository's ./vigia command - asks what is needed, shows the plan, gets the ok, runs it and checks the result. Also for adding or removing a module, upgrading, backing up or restoring that installation. Use when someone asks to "install Vigia", "set up the Vigia stack", "add a module to Vigia", "upgrade Vigia" or "restore the Vigia backup".
+description: Installs the whole Vigia stack (central panel, sign-in, monitora, rastreia, atualiza, registra and, if wanted, fareja, inspeciona, valida, atende) on one machine with Docker, using this repository's ./vigia command - asks what is needed, shows the plan, gets the ok, runs it and checks the result. Also for adding or removing a module, upgrading, backing up or restoring that installation. Use when someone asks to "install Vigia", "set up the Vigia stack", "add a module to Vigia", "upgrade Vigia" or "restore the Vigia backup".
 license: MIT
 ---
 
@@ -34,7 +34,9 @@ One message, with your suggestion for each:
 2. Can the internet reach ports 80 and 443 of this machine? If not, `TLS=internal`, and every browser
    has to trust the certificate authority in `state/ca/`.
 3. Their e-mail and name (first administrator), and the organization's name and short name.
-4. Which modules. Suggest all four.
+4. Which modules. Suggest the four main ones, and each additional one only if they have what it looks
+   after: `fareja` (a GitLab or Forgejo of theirs), `inspeciona` (a Kubernetes cluster), `valida` (web
+   addresses of theirs to test), `atende` (mirrors of their repositories).
 5. Language and time zone.
 6. The mail account that sends invitations: server, port, user, sender. It can wait.
 
@@ -61,6 +63,12 @@ Offer, one at a time, editing `config/<module>/<module>.yaml` and running `./vig
 - `monitora`: which machines to measure (`hosts`), and where alerts go.
 - `rastreia`: the products they run.
 - `atualiza`: what to watch, and the machines or repository to read.
+- `fareja`: the forges, and a read-only token for each.
+- `inspeciona`: the collector in the cluster (README > The additional modules). Its token is printed by the
+  command that makes it, so the person runs that one.
+- `valida`: the domains that may be tested. Ask, for each, whether it is theirs or they have
+  permission: without a clear yes it does not go in.
+- `atende`: the forges and the repositories.
 
 Secrets for these go in `config/<service>.env` (README > Settings), written by the person.
 

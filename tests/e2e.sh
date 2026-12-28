@@ -25,7 +25,7 @@ ADMIN_EMAIL=ana@vigia.test
 ADMIN_NAME=Ana Souza
 ORG_SLUG=demo
 ORG_NAME=Demo & Co
-MODULES=${MODULES:-monitora rastreia atualiza registra}
+MODULES=${MODULES:-monitora rastreia atualiza registra fareja inspeciona valida atende}
 TLS=internal
 BIND_ADDRESS=127.0.0.1
 TXT
@@ -47,6 +47,24 @@ if [ "$(uname -s)" = Linux ] && grep -q ' vigia.vigia.test' /etc/hosts; then
   ok "monitora measured this machine and the central panel has it"
 fi
 
+# the additional modules say how their worker is, and valida its scanner
+for m in fareja inspeciona valida atende; do
+  t=$(docker exec "vigia-$m-1" "/$m" token add e2e --days 1)
+  for i in $(seq 1 24); do
+    h=$(printf '%s' "$t" | docker run --rm -i --network vigia_web "$(sed -n 's/^PYTHON_IMAGE=//p' versions)" python -c '
+import json, sys, urllib.error, urllib.request
+r = urllib.request.Request(f"http://{sys.argv[1]}:8080/api/v1/health", headers={"Authorization": "Bearer " + sys.stdin.read().strip()})
+try: b = urllib.request.urlopen(r).read()
+except urllib.error.HTTPError as e: b = e.read()
+print(*(k + "=" + v["status"] for k, v in sorted(json.loads(b).get("checks", {}).items())))' "$m")
+    if [ "$m" = valida ]; then grep -q 'scanner=ok.*worker=ok' <<<"$h" && break; else grep -q 'worker=ok' <<<"$h" && break; fi
+    [ "$i" -lt 24 ] || fail "$m's worker: $h"
+    sleep 5
+  done
+  docker exec "vigia-$m-1" "/$m" token revoke "$(docker exec "vigia-$m-1" "/$m" token list | awk '$2=="e2e" {print $1}')" >/dev/null
+done
+ok "the additional modules' workers, and valida's scanner, are at work"
+
 ids > before; run up || fail "second up"; ids > after
 cmp before after || fail "the second up made containers again"
 ok "a second up changes nothing"
@@ -57,6 +75,7 @@ ids > before; run restart || fail restart; ids > after
 ok "an edited file restarts only its app"
 
 sed -i.bak 's/^ATUALIZA_CENTRAL_TOKEN=.*/ATUALIZA_CENTRAL_TOKEN=vo1_wrong/' state/secrets.env; rm state/secrets.env.bak
+sed -i.bak 's/^VALIDA_SCANNER_TOKEN=.*/VALIDA_SCANNER_TOKEN=wrong/' state/secrets.env; rm state/secrets.env.bak
 run status && fail "status did not see a refused token"
 run connect || fail connect
 ok "connect replaces a refused token"

@@ -65,13 +65,17 @@ services:
           - rastreia.${DOMAIN}
           - atualiza.${DOMAIN}
           - registra.${DOMAIN}
+          - fareja.${DOMAIN}
+          - inspeciona.${DOMAIN}
+          - valida.${DOMAIN}
+          - atende.${DOMAIN}
 
   # the volumes the apps write to belong to their users (`run` by ./vigia up); backup and restore
   # read and write them through here too
   volumes-init:
     image: ${BUSYBOX_IMAGE}
     profiles: [setup]
-    command: ["sh", "-c", "chown 1000:1000 /pat-admin /pat-login && chmod 0700 /pat-admin /pat-login && chown 65532:65532 /centraliza /monitora /rastreia /atualiza /atualiza-worker /registra"]
+    command: ["sh", "-c", "chown 1000:1000 /pat-admin /pat-login && chmod 0700 /pat-admin /pat-login && chown 65532:65532 /centraliza /monitora /rastreia /atualiza /atualiza-worker /registra /fareja /inspeciona /valida /atende"]
     network_mode: none
     volumes:
       - caddy:/caddy
@@ -83,6 +87,10 @@ services:
       - atualiza:/atualiza
       - atualiza-worker:/atualiza-worker
       - registra:/registra
+      - fareja:/fareja
+      - inspeciona:/inspeciona
+      - valida:/valida
+      - atende:/atende
 
   # Zitadel's schema, once, on its empty database
   zitadel-init:
@@ -332,12 +340,224 @@ services:
     depends_on:
       postgres: {condition: service_healthy}
 
+  # the additional modules
+  fareja:
+    <<: *app
+    image: ${FAREJA_IMAGE}
+    labels: {vigia.config: "${HASH_FAREJA:-}"}
+    profiles: [fareja]
+    env_file: state/env/fareja.env
+    environment:
+      <<: *ca
+      FAREJA_DATA_DIR: /data
+      FAREJA_CONFIG: /config/fareja.yaml
+    volumes:
+      - fareja:/data
+      - ./config/fareja:/config:ro
+      - ./state/ca:/ca:ro
+    tmpfs: ["/tmp:size=16m"]
+    mem_limit: 128m
+    depends_on:
+      postgres: {condition: service_healthy}
+
+  fareja-worker:
+    <<: *app
+    image: ${FAREJA_IMAGE}
+    labels: {vigia.config: "${HASH_FAREJA:-}"}
+    profiles: [fareja]
+    command: ["worker"]
+    stop_grace_period: 2m
+    healthcheck:   # no page to ask: does the program read its settings?
+      test: ["CMD", "/fareja", "token", "list"]
+      interval: 5m
+      timeout: 10s
+      start_period: 30s
+      start_interval: 2s
+    env_file: state/env/fareja-worker.env
+    environment:
+      <<: *ca
+      FAREJA_DATA_DIR: /tmp   # it keeps nothing: the accounts are the panel's
+      FAREJA_CONFIG: /config/fareja.yaml
+    volumes:
+      - ./config/fareja:/config:ro
+      - ./state/ca:/ca:ro
+    tmpfs: ["/tmp:size=16m"]
+    mem_limit: 256m
+    depends_on:
+      postgres: {condition: service_healthy}
+
+  # what reads the cluster, `inspeciona collect`, runs in the cluster and delivers here
+  inspeciona:
+    <<: *app
+    image: ${INSPECIONA_IMAGE}
+    labels: {vigia.config: "${HASH_INSPECIONA:-}"}
+    profiles: [inspeciona]
+    env_file: state/env/inspeciona.env
+    environment:
+      <<: *ca
+      INSPECIONA_DATA_DIR: /data
+      INSPECIONA_CONFIG: /config/inspeciona.yaml
+    volumes:
+      - inspeciona:/data
+      - ./config/inspeciona:/config:ro
+      - ./state/ca:/ca:ro
+    tmpfs: ["/tmp:size=16m"]
+    mem_limit: 128m
+    depends_on:
+      postgres: {condition: service_healthy}
+
+  inspeciona-worker:
+    <<: *app
+    image: ${INSPECIONA_IMAGE}
+    labels: {vigia.config: "${HASH_INSPECIONA:-}"}
+    profiles: [inspeciona]
+    command: ["worker"]
+    stop_grace_period: 2m
+    healthcheck:   # no page to ask: does the program read its settings?
+      test: ["CMD", "/inspeciona", "token", "list"]
+      interval: 5m
+      timeout: 10s
+      start_period: 30s
+      start_interval: 2s
+    env_file: state/env/inspeciona-worker.env
+    environment:
+      <<: *ca
+      INSPECIONA_DATA_DIR: /tmp   # it keeps nothing: the accounts are the panel's
+      INSPECIONA_CONFIG: /config/inspeciona.yaml
+    volumes:
+      - ./config/inspeciona:/config:ro
+      - ./state/ca:/ca:ro
+    tmpfs: ["/tmp:size=16m"]
+    mem_limit: 256m
+    depends_on:
+      postgres: {condition: service_healthy}
+
+  # its panel is also on the scanner's network: the scanner asks it for work
+  valida:
+    <<: *app
+    image: ${VALIDA_IMAGE}
+    labels: {vigia.config: "${HASH_VALIDA:-}"}
+    profiles: [valida]
+    env_file: state/env/valida.env
+    environment:
+      <<: *ca
+      VALIDA_DATA_DIR: /data
+      VALIDA_CONFIG: /config/valida.yaml
+    volumes:
+      - valida:/data
+      - ./config/valida:/config:ro
+      - ./state/ca:/ca:ro
+    tmpfs: ["/tmp:size=16m"]
+    mem_limit: 128m
+    networks: [web, db, scan]
+    depends_on:
+      postgres: {condition: service_healthy}
+
+  valida-worker:
+    <<: *app
+    image: ${VALIDA_IMAGE}
+    labels: {vigia.config: "${HASH_VALIDA:-}"}
+    profiles: [valida]
+    command: ["worker"]
+    stop_grace_period: 2m
+    healthcheck:   # no page to ask: does the program read its settings?
+      test: ["CMD", "/valida", "token", "list"]
+      interval: 5m
+      timeout: 10s
+      start_period: 30s
+      start_interval: 2s
+    env_file: state/env/valida-worker.env
+    environment:
+      <<: *ca
+      VALIDA_DATA_DIR: /tmp   # it keeps nothing: the accounts are the panel's
+      VALIDA_CONFIG: /config/valida.yaml
+    volumes:
+      - ./config/valida:/config:ro
+      - ./state/ca:/ca:ro
+    tmpfs: ["/tmp:size=16m"]
+    mem_limit: 128m
+    depends_on:
+      postgres: {condition: service_healthy}
+
+  # runs nuclei. It talks to the addresses it tests, so it reaches the panel and the outside, and
+  # nothing else of the stack; its one secret only takes work and hands in results
+  valida-scanner:
+    <<: *app
+    image: ${VALIDA_SCANNER_IMAGE}
+    labels: {vigia.config: "${HASH_VALIDA:-}"}
+    profiles: [valida]
+    stop_grace_period: 1m
+    healthcheck:
+      test: ["CMD", "nuclei", "-version"]
+      interval: 5m
+      timeout: 20s
+      start_period: 30s
+      start_interval: 2s
+    sysctls: {net.ipv4.ip_unprivileged_port_start: 0}   # its relay listens on 80 and 443, inside the container
+    env_file: state/env/valida-scanner.env
+    environment:
+      <<: *ca
+      VALIDA_CONFIG: /config/valida.yaml
+    volumes:
+      - ./config/valida:/config:ro
+      - ./state/ca:/ca:ro
+    tmpfs: ["/tmp:size=256m,mode=1777"]
+    mem_limit: 2g
+    networks: [scan]
+
+  # the forges' and channels' secrets are the worker's alone
+  atende:
+    <<: *app
+    image: ${ATENDE_IMAGE}
+    labels: {vigia.config: "${HASH_ATENDE:-}"}
+    profiles: [atende]
+    env_file: state/env/atende.env
+    environment:
+      <<: *ca
+      ATENDE_DATA_DIR: /data
+      ATENDE_CONFIG: /config/atende.yaml
+    volumes:
+      - atende:/data
+      - ./config/atende:/config:ro
+      - ./state/ca:/ca:ro
+    tmpfs: ["/tmp:size=16m"]
+    mem_limit: 128m
+    depends_on:
+      postgres: {condition: service_healthy}
+
+  atende-worker:
+    <<: *app
+    image: ${ATENDE_IMAGE}
+    labels: {vigia.config: "${HASH_ATENDE:-}"}
+    profiles: [atende]
+    command: ["worker"]
+    stop_grace_period: 2m
+    healthcheck:   # no page to ask: does the program read its settings?
+      test: ["CMD", "/atende", "token", "list"]
+      interval: 5m
+      timeout: 10s
+      start_period: 30s
+      start_interval: 2s
+    env_file: state/env/atende-worker.env
+    environment:
+      <<: *ca
+      ATENDE_DATA_DIR: /tmp   # it keeps nothing: the accounts are the panel's
+      ATENDE_CONFIG: /config/atende.yaml
+    volumes:
+      - ./config/atende:/config:ro
+      - ./state/ca:/ca:ro
+    tmpfs: ["/tmp:size=16m"]
+    mem_limit: 128m
+    depends_on:
+      postgres: {condition: service_healthy}
+
 networks:
   web:
     ipam:
       config: [{subnet: "${SUBNET}"}]
   db:
     internal: true
+  scan:     # valida's panel and its scanner
   dbport:   # only so that PostgreSQL can publish on 127.0.0.1
 
 volumes:
@@ -351,3 +571,7 @@ volumes:
   atualiza:
   atualiza-worker:
   registra:
+  fareja:
+  inspeciona:
+  valida:
+  atende:

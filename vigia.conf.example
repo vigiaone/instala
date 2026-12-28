@@ -14,7 +14,12 @@ ADMIN_NAME=Ana Souza
 ORG_SLUG=example
 ORG_NAME=Example
 
-# The modules to install, separated by spaces: monitora rastreia atualiza registra
+# The modules to install, separated by spaces. The main ones: monitora rastreia atualiza registra.
+# Four more, for those who have what they look after:
+#   fareja      a GitLab or Forgejo of yours, with other people's accounts
+#   inspeciona  a Kubernetes cluster
+#   valida      your own web addresses, tested from the outside
+#   atende      mirrors of your repositories on GitHub or another forge
 MODULES=monitora rastreia atualiza registra
 
 # en or pt, and the time zone of the pages and schedules

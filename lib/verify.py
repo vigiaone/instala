@@ -4,7 +4,7 @@ stack's network, where the public names lead to Caddy. Changes nothing.
   every panel   answers /healthz over https, and its sign-in leads to the login page
   every module  has a token the central panel accepts
 
-With "refused", prints only the modules whose token the central panel refuses (for ./vigia connect).
+With "refused", prints only whose token is refused, modules and valida's scanner (for ./vigia connect).
 """
 import json, os, ssl, sys, time, urllib.error, urllib.parse, urllib.request
 
@@ -69,14 +69,26 @@ def token(m):
     return "" if r[0] == 400 else ("refused" if r[0] in (401, 403) else why(r))
 
 
+def scanner():
+    """valida's scanner takes its work from the panel with a token of its own. No round is 0."""
+    t = S.get("VALIDA_SCANNER_TOKEN", "")
+    if not t:
+        return "no token"
+    r = ask(f"https://valida.{C['DOMAIN']}/api/v1/scanner/rounds/0/heartbeat", b"{}", {"Authorization": "Bearer " + t, "Content-Type": "application/json"})
+    return "refused" if r[0] in (401, 403) else ("" if 400 <= r[0] < 500 else why(r))
+
+
+tokens = [(m, "reports to the central panel", lambda m=m: token(m)) for m in C["modules"]]
+if "valida" in C["modules"]:
+    tokens.append(("valida-scanner", "takes work from valida", scanner))
 if sys.argv[1:] == ["refused"]:
-    print("\n".join(m for m in C["modules"] if token(m) in ("refused", "no token")))
+    print("\n".join(who for who, _, f in tokens if f() in ("refused", "no token")))
     sys.exit()
 
 checks = [(C["login"], "answers", lambda: health(C["login"], "/debug/healthz") and health(C["login"], "/.well-known/openid-configuration"))]
 for h in [C["vigia"]] + [f"{m}.{C['DOMAIN']}" for m in C["modules"]]:
     checks += [(h, "answers", lambda h=h: health(h)), (h, "sign-in", lambda h=h: sign_in(h))]
-checks += [(f"{m}.{C['DOMAIN']}", "reports to the central panel", lambda m=m: token(m)) for m in C["modules"]]
+checks += tokens
 bad = 0
 until = time.time() + float(os.environ.get("VERIFY_WAIT", "0"))   # a certificate takes a while the first time
 for host, what, f in checks:

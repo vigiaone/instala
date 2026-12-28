@@ -13,6 +13,7 @@ Guia em português: [docs/guide.pt.md](docs/guide.pt.md)
 - [Day to day](#day-to-day)
 - [Settings](#settings)
 - [Monitora](#monitora)
+- [The additional modules](#the-additional-modules)
 - [Backup and restore](#backup-and-restore)
 - [Upgrade](#upgrade)
 - [What it protects, and what it doesn't](#what-it-protects-and-what-it-doesnt)
@@ -30,12 +31,22 @@ Guia em português: [docs/guide.pt.md](docs/guide.pt.md)
 | `https://atualiza.<domain>` | [atualiza](https://gitlab.gutocarvalho.net/open/vigia/atualiza): is anything behind? |
 | `https://registra.<domain>` | [registra](https://gitlab.gutocarvalho.net/open/vigia/registra): what was updated? |
 
+And four additional modules, for those who have what they look after. Put them in `MODULES`:
+
+| Address | What it is |
+|---|---|
+| `https://fareja.<domain>` | [fareja](https://gitlab.gutocarvalho.net/open/vigia/fareja): is anyone abusing your GitLab or Forgejo? |
+| `https://inspeciona.<domain>` | [inspeciona](https://gitlab.gutocarvalho.net/open/vigia/inspeciona): is the Kubernetes cluster safe? |
+| `https://valida.<domain>` | [valida](https://gitlab.gutocarvalho.net/open/vigia/valida): what would a stranger find in your web addresses? |
+| `https://atende.<domain>` | [atende](https://gitlab.gutocarvalho.net/open/vigia/atende): is anyone waiting for an answer on your mirrors? |
+
 Only Caddy, which holds the certificates, listens to the outside. Each module keeps its own panel and
 its own database, and reports to the central one.
 
 ## What you need
 
-- A Linux machine, amd64 or arm64, with 2 GB of memory (4 is comfortable) and 10 GB of disk.
+- A Linux machine, amd64 or arm64, with 2 GB of memory (4 is comfortable, and safer with `valida`)
+  and 10 GB of disk.
 - Docker with Compose 2.24 or newer, git and cron, and a user that may run Docker.
 - A DNS record for `*.<domain>` that leads to the machine, with ports 80 and 443 open to the internet
   (Let's Encrypt checks them). On a private network, set `TLS=internal`.
@@ -95,6 +106,8 @@ that service:
 | `config/rastreia-worker.env` | `NVD_API_KEY`, `RASTREIA_MASTODON_TOKEN`... |
 | `config/atualiza-worker.env` | `ATUALIZA_GITHUB_TOKEN`, `ATUALIZA_MASTODON_TOKEN`... |
 | `config/registra.env` | `REGISTRA_MASTODON_TOKEN` |
+| `config/fareja-worker.env` | `FAREJA_GITLAB_TOKEN`, `FAREJA_FORGEJO_TOKEN` |
+| `config/atende-worker.env` | `ATENDE_GITHUB_TOKEN`, `ATENDE_FORGEJO_TOKEN`, `ATENDE_MASTODON_TOKEN`... |
 
 Make them with `chmod 600`, then `./vigia restart`.
 
@@ -106,6 +119,35 @@ and those never go into a container. `up` takes the program out of the same imag
 machine; add others to `hosts` in `config/monitora/monitora.yaml`, by their names in `~/.ssh/config`.
 
 On macOS only the panel is installed: nothing measures there.
+
+## The additional modules
+
+`up` installs them running and empty: each one needs to know what to look at. Edit its file and run
+`./vigia restart`.
+
+**Fareja.** List your forges in `forges`, in `config/fareja/fareja.yaml`, and put each one's read-only
+administrator token in `config/fareja-worker.env`. The first round runs at midnight; an administrator can
+ask for one on the panel.
+
+**Inspeciona.** What reads the cluster runs inside it and delivers to this panel over HTTPS, so the
+cluster has to reach `https://inspeciona.<domain>`. Make its token, which only delivers and only for the
+cluster `main`:
+
+```sh
+docker exec vigia-inspeciona-1 /inspeciona token add main --days 365 --scope collections:write --scope cluster:main
+```
+
+Then follow [The collector](https://gitlab.gutocarvalho.net/open/vigia/inspeciona#the-collector). It also needs
+[trivy-operator](https://github.com/aquasecurity/trivy-operator) in the cluster.
+
+**Valida.** `targets.domains`, in `config/valida/valida.yaml`, says what may be tested, and begins with your
+own domain. Test only what is yours, or what you have permission to test. Add each target on the panel; its
+tests run between 01:00 and 06:00. The scanner is on a network of its own, without the database or the
+sign-in, and `up` makes its token.
+
+**Atende.** List the forges with the mirrors in `sources` and the repositories in `repos`, in
+`config/atende/atende.yaml`. Without a token it reads only what is public; the tokens go in
+`config/atende-worker.env`. It only reads: it answers nobody unless you turn `replies` on.
 
 ## Backup and restore
 
@@ -134,6 +176,8 @@ on a new installation instead.
   to the screen or to a command line.
 - Each container gets only its own secrets, runs without privileges and with a read-only disk.
 - The invitations service is the only app that can change the sign-in.
+- `valida`'s scanner, which talks to the addresses it tests, holds one token, which only takes work and
+  hands in results.
 - `state/setup.pat` administers the sign-in, and `up`, `connect` and `upgrade` need it. Whoever can read
   `state/`, or may run Docker on this machine, controls the stack.
 - One machine means no high availability. For Kubernetes, see each project's README.

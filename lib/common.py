@@ -3,12 +3,14 @@ the repository mounted at /w: standard library only."""
 import hashlib, json, os, re, sys
 
 ROOT = os.environ.get("INSTALA_ROOT", "/w")
-MODULES = ["monitora", "rastreia", "atualiza", "registra"]
+MAIN = ["monitora", "rastreia", "atualiza", "registra"]
+MORE = ["fareja", "inspeciona", "valida", "atende"]   # a panel, a worker and one settings file each
+MODULES = MAIN + MORE
 KEYS = ["DOMAIN", "ADMIN_EMAIL", "ADMIN_NAME", "ORG_SLUG", "ORG_NAME", "MODULES", "LANGUAGE", "TIMEZONE",
         "SMTP_HOST", "SMTP_PORT", "SMTP_USER", "SMTP_FROM", "TLS", "BIND_ADDRESS", "SUBNET", "POSTGRES_PORT"]
 DEFAULTS = {"LANGUAGE": "en", "TIMEZONE": "UTC", "SMTP_HOST": "", "SMTP_PORT": "587", "SMTP_USER": "", "SMTP_FROM": "",
             "TLS": "acme", "BIND_ADDRESS": "0.0.0.0", "SUBNET": "172.31.250.0/24", "POSTGRES_PORT": "15432",
-            "MODULES": " ".join(MODULES)}
+            "MODULES": " ".join(MAIN)}
 
 
 def die(msg):
