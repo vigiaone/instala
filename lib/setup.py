@@ -332,7 +332,7 @@ scanner:
         "atende": more("atende", """every_minutes: 10
 
 # Where the work is done, and the forges with the mirrors. Their tokens go in
-# config/atende-worker.env, under the name token_env gives; without one, only what is public is read.
+# config/atende-worker.env, under the name token_env gives; without one GitHub hides the security alerts.
 # gitlab:
 #   url: https://gitlab.example.org
 sources: []

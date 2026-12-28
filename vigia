@@ -126,7 +126,8 @@ scanner_token() { # valida's scanner asks the panel for work with a token that d
   local id t
   dc up -d --wait valida
   for id in $(dc exec -T valida /valida token list | awk '$2=="instala-scanner" {print $1}'); do dc exec -T valida /valida token revoke "$id" >/dev/null; done
-  t=$(dc exec -T valida /valida token add instala-scanner --by instala --days 0 --scope scan:run) && [ -n "$t" ] || die "valida gave no token for its scanner"
+  t=$(dc exec -T valida /valida token add instala-scanner --by instala --days 0 --scope scan:run) || t=""
+  [ -n "$t" ] || die "valida gave no token for its scanner"
   secret VALIDA_SCANNER_TOKEN "$t"
   py setup prepare
   echo "  valida's scanner takes work from its panel"

@@ -68,8 +68,9 @@ Os adicionais sobem funcionando, mas vazios: diga a cada um o que olhar.
 - **valida**: em `targets.domains`, os domínios que podem ser testados. Ele começa com o seu. Teste só o
   que é seu ou o que você tem permissão para testar. Os alvos se cadastram no painel, e os testes rodam
   entre 1h e 6h.
-- **atende**: em `sources` e `repos`, os espelhos dos seus repositórios. Sem token, lê só o que é público. Ele
-  não responde a ninguém, a menos que você ligue o `replies`.
+- **atende**: em `sources` e `repos`, os espelhos dos seus repositórios. O token vai em
+  `config/atende-worker.env`; sem ele, o GitHub mostra as issues e os PRs públicos, mas não os alertas de
+  segurança. Ele não responde a ninguém, a menos que você ligue o `replies`.
 
 Segredos extras, como o token de um bot, vão em `config/<serviço>.env`, com `chmod 600`. A lista está no
 README, em *Settings*.

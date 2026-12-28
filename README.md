@@ -146,8 +146,8 @@ tests run between 01:00 and 06:00. The scanner is on a network of its own, witho
 sign-in, and `up` makes its token.
 
 **Atende.** List the forges with the mirrors in `sources` and the repositories in `repos`, in
-`config/atende/atende.yaml`. Without a token it reads only what is public; the tokens go in
-`config/atende-worker.env`. It only reads: it answers nobody unless you turn `replies` on.
+`config/atende/atende.yaml`. The tokens go in `config/atende-worker.env`. Without one, GitHub gives the
+issues and pull requests of public repositories but not the security alerts, which show as not read. It only reads: it answers nobody unless you turn `replies` on.
 
 ## Backup and restore
 
