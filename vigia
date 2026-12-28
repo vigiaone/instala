@@ -277,7 +277,7 @@ restore() {
     find state -mindepth 1 -maxdepth 1 ! -name lock -exec mv {} "state.before-$ts/" \;
     mv config "config.before-$ts"; cp vigia.conf "state.before-$ts/"
   fi
-  tar -xf "$from/files.tar" vigia.conf state config   # these and nothing else
+  tar -xpf "$from/files.tar" vigia.conf state config   # these and nothing else; -p: config/ is read by the containers
   py setup prepare
   dc run --rm --no-deps -T volumes-init tar -C / -xf - < "$from/volumes.tar"
   database
