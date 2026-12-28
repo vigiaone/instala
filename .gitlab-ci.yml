@@ -18,7 +18,7 @@ test:
 from-zero:
   stage: test
   image: docker:29-dind
-  variables: {DOCKER_TLS_CERTDIR: ""}
+  variables: {DOCKER_TLS_CERTDIR: "", DOCKER_HOST: "unix:///var/run/docker.sock"}
   timeout: 30m
   script:
     - apk add -q bash python3 coreutils

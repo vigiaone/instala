@@ -5,6 +5,7 @@
 # Needs Docker, ports 80, 443 and 15432. KEEP=1 leaves it running and says where.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+docker info >/dev/null
 [ -z "$(docker ps -aq --filter label=com.docker.compose.project=vigia)$(docker volume ls -q --filter label=com.docker.compose.project=vigia)" ] ||
   { echo "there is a vigia stack on this machine: not touching it" >&2; exit 1; }
 BASE=${E2E_DIR:-$(mktemp -d)}; D=$BASE/instala; mkdir -p "$D"
