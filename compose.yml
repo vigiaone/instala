@@ -245,7 +245,12 @@ services:
     profiles: [rastreia]
     command: ["worker"]
     stop_grace_period: 10m
-    healthcheck: {disable: true}
+    healthcheck:   # no page to ask; not "disable", which older Compose refuses to wait for
+      test: ["CMD", "/rastreia", "config", "check", "/config/rastreia.yaml"]
+      interval: 5m
+      timeout: 10s
+      start_period: 30s
+      start_interval: 2s
     env_file: state/env/rastreia-worker.env
     environment:
       <<: *ca
@@ -289,7 +294,12 @@ services:
     profiles: [atualiza]
     command: ["worker"]
     stop_grace_period: 10m
-    healthcheck: {disable: true}
+    healthcheck:   # no page to ask; not "disable", which older Compose refuses to wait for
+      test: ["CMD", "/atualiza", "config", "check", "/config/atualiza.yaml"]
+      interval: 5m
+      timeout: 10s
+      start_period: 30s
+      start_interval: 2s
     env_file: state/env/atualiza-worker.env
     environment:
       <<: *ca
