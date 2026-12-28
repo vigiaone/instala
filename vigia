@@ -242,7 +242,9 @@ DBS="zitadel centraliza monitora rastreia atualiza registra"
 VOLUMES="caddy pat-login centraliza monitora rastreia atualiza atualiza-worker registra"
 backup() {
   need; lock
-  local to d; to=backups/$(date +%Y%m%d-%H%M%S); mkdir -p "$to.partial"
+  local to d; to=backups/$(date +%Y%m%d-%H%M%S)
+  rm -rf backups/*.partial   # one that stopped halfway: not a backup, and it holds secrets
+  mkdir -p "$to.partial"
   for d in $DBS; do
     dc exec -T postgres pg_dump -U postgres -Fc "$d" > "$to.partial/$d.dump"
     dc exec -T postgres pg_restore -l < "$to.partial/$d.dump" >/dev/null || die "$d: the copy can't be read"

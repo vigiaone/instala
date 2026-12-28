@@ -66,13 +66,15 @@ services:
           - atualiza.${DOMAIN}
           - registra.${DOMAIN}
 
-  # the volumes the apps write to belong to their users (`run` by ./vigia up)
+  # the volumes the apps write to belong to their users (`run` by ./vigia up); backup and restore
+  # read and write them through here too
   volumes-init:
     image: ${BUSYBOX_IMAGE}
     profiles: [setup]
     command: ["sh", "-c", "chown 1000:1000 /pat-admin /pat-login && chmod 0700 /pat-admin /pat-login && chown 65532:65532 /centraliza /monitora /rastreia /atualiza /atualiza-worker /registra"]
     network_mode: none
     volumes:
+      - caddy:/caddy
       - pat-admin:/pat-admin
       - pat-login:/pat-login
       - centraliza:/centraliza

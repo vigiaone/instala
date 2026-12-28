@@ -102,6 +102,8 @@ class Written(Case):
         self.assertIn("America/Sao_Paulo", self.read(y))       # untouched: follows vigia.conf
         with open(self.p(y), "a") as f:
             f.write("# mine\n")
+        self.run_("settings")
+        self.assertFalse(os.path.exists(self.p(y + ".new")))   # nothing new from us: nothing said
         self.conf(TIMEZONE="Europe/Lisbon")
         self.run_("prepare")
         self.assertIn("you edited it", self.run_("settings"))

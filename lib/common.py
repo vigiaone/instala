@@ -114,7 +114,7 @@ def generated(name, text, mode=0o644):
                 write("state/generated.json", json.dumps(marks, indent=1))
             return
         if h(now) != marks.get(name):
-            if marks.get(name + ".new") != h(text):
+            if h(text) not in (marks.get(name), marks.get(name + ".new")):   # we have something new to say
                 write(name + ".new", text, mode)
                 marks[name + ".new"] = h(text)
                 write("state/generated.json", json.dumps(marks, indent=1))
