@@ -61,6 +61,20 @@ run status && fail "status did not see a refused token"
 run connect || fail connect
 ok "connect replaces a refused token"
 
+# mail: the account is made at the sign-in, and a changed password replaces it (no mail is sent)
+smtp() { docker run --rm -i --network vigia_web "$(sed -n 's/^PYTHON_IMAGE=//p' versions)" python -c '
+import json, sys, urllib.request
+r = urllib.request.Request("http://zitadel:8080/admin/v1/smtp/_search", b"{}", {"Authorization": "Bearer " + sys.stdin.read().strip(), "Host": "login.vigia.test", "X-Forwarded-Proto": "https", "Content-Type": "application/json"})
+print(*(c["id"] + ":" + c["state"][12:] + ":" + c["host"] for c in json.load(urllib.request.urlopen(r)).get("result", [])))' < state/setup.pat; }
+printf 'SMTP_HOST=mail.vigia.test\nSMTP_USER=vigia\nSMTP_FROM=vigia@vigia.test\n' >> vigia.conf
+run connect && fail "connect without the mail password"
+grep -q './vigia smtp-password' out || fail "it does not say how to give the mail password"
+echo "SMTP_PASSWORD=first-mail-password" >> state/secrets.env; run connect || fail "connect with mail"
+one=$(smtp); grep -qE '^[0-9]+:ACTIVE:mail.vigia.test:587$' <<<"$one" || fail "mail at the sign-in: $one"
+sed -i.bak 's/^SMTP_PASSWORD=.*/SMTP_PASSWORD=second-mail-password/' state/secrets.env; rm state/secrets.env.bak; run connect || fail "connect with another password"
+sleep 2; two=$(smtp); grep -qE '^[0-9]+:ACTIVE:mail.vigia.test:587$' <<<"$two" && [ "$one" != "$two" ] || fail "the old mail account stayed: $one, $two"
+ok "the mail account is made, and made again when its password changes"
+
 run backup || fail backup
 B=$(ls -d backups/*); [ "$(find "$B" -type f ! -perm 600 | wc -l)" -eq 0 ] || fail "the backup is readable by others"
 docker exec vigia-centraliza-1 /centraliza org add after "After the backup" >/dev/null
