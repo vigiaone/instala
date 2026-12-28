@@ -36,7 +36,7 @@ One message, with your suggestion for each:
 3. Their e-mail and name (first administrator), and the organization's name and short name.
 4. Which modules. Suggest the four main ones, and each additional one only if they have what it looks
    after: `fareja` (a GitLab or Forgejo of theirs), `inspeciona` (a Kubernetes cluster), `valida` (web
-   addresses of theirs to test), `atende` (mirrors of their repositories).
+   addresses of theirs to test; needs 4 GB of memory), `atende` (mirrors of their repositories).
 5. Language and time zone.
 6. The mail account that sends invitations: server, port, user, sender. It can wait.
 

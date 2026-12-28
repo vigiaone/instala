@@ -71,7 +71,7 @@ check() {
     echo "  FAIL cron: monitora measures from this machine's crontab (Debian: apt install cron)"; bad=1
   fi
   if grep -qE '^MODULES=.*valida' vigia.conf 2>/dev/null && [ "$mem" -lt 3700 ]; then
-    echo "  warn valida: its scanner may take up to 2 GB while it tests; 4 GB of memory is safer"
+    echo "  FAIL valida: its scanner may take up to 2 GB while it tests; 4 GB of memory at least"; bad=1
   fi
   py check || bad=1
   return $bad
@@ -292,7 +292,7 @@ restore() {
   local from=${1:-} yes=${2:-} f d ts answer; from=${from%/}
   [ -n "$from" ] || die "which one? $ME restore backups/<date>"
   for f in files.tar volumes.tar versions; do [ -s "$from/$f" ] || die "$from has no $f"; done
-  for d in zitadel centraliza; do [ -s "$from/$d.dump" ] || die "$from has no $d.dump"; done
+  for d in zitadel centraliza monitora rastreia atualiza registra; do [ -s "$from/$d.dump" ] || die "$from has no $d.dump"; done
   docker_ok; lock; ts=$(date +%Y%m%d%H%M%S)
   if installed; then
     if [ "$yes" != --yes ]; then

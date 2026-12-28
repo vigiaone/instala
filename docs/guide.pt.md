@@ -5,8 +5,8 @@ que você escolher, um PostgreSQL e HTTPS para todos. O [README](../README.md), 
 
 ## 1. Do que você precisa
 
-- Uma máquina Linux (amd64 ou arm64) com 2 GB de memória, 4 de preferência (e mais seguro com o
-  `valida`), e 10 GB de disco.
+- Uma máquina Linux (amd64 ou arm64) com 2 GB de memória, 4 de preferência (com o `valida`, 4 no
+  mínimo), e 10 GB de disco.
 - Docker com Compose 2.24 ou mais novo, git e cron, e um usuário que possa usar o Docker.
 - Um registro DNS `*.seu-dominio` apontando para a máquina, com as portas 80 e 443 abertas para a
   internet: é por elas que o Let's Encrypt confere os certificados. Numa rede fechada, use `TLS=internal`.

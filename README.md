@@ -45,8 +45,8 @@ its own database, and reports to the central one.
 
 ## What you need
 
-- A Linux machine, amd64 or arm64, with 2 GB of memory (4 is comfortable, and safer with `valida`)
-  and 10 GB of disk.
+- A Linux machine, amd64 or arm64, with 2 GB of memory (4 is comfortable, and the least with
+  `valida`) and 10 GB of disk.
 - Docker with Compose 2.24 or newer, git and cron, and a user that may run Docker.
 - A DNS record for `*.<domain>` that leads to the machine, with ports 80 and 443 open to the internet
   (Let's Encrypt checks them). On a private network, set `TLS=internal`.
