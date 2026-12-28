@@ -1,0 +1,323 @@
+#!/usr/bin/env bash
+# vigia: installs and looks after the Vigia stack on this machine (Docker). See README.md.
+set -euo pipefail
+umask 077
+cd "$(dirname "$0")"
+ME=./vigia MARK="# vigia (instala)"
+
+usage() {
+  cat <<'TXT'
+./vigia check            is this machine ready? Changes nothing
+./vigia up               installs, or applies what changed in vigia.conf. Safe to run again
+./vigia status           what is running, and does it work
+./vigia connect          checks each module's sign-in and token, and makes again what is missing
+./vigia restart          applies what you edited in config/
+./vigia backup           databases, settings and secrets, to backups/<date>/
+./vigia restore DIR      puts a backup back, here or on a new machine
+./vigia upgrade          backup, then the versions of the file `versions`; goes back if it fails
+./vigia smtp-password    asks for the mail account's password and keeps it
+./vigia logs [SERVICE]   the last lines of a service's log
+TXT
+}
+die() { echo "error: $*" >&2; exit 1; }
+step() { echo "== $*"; }
+val() { sed -n "/^$1=/{s///p;q;}" "$2" 2>/dev/null || true; }     # KEY FILE
+dc() { docker compose --env-file state/compose.env -f compose.yml "$@"; }
+psql_() { dc exec -T postgres psql -X -q -v ON_ERROR_STOP=1 -U postgres "$@"; }
+image() { local f=state/versions; [ -f $f ] || f=versions; val "$1" $f; }
+# our Python, in a container, as you: PY_NET=<network> to reach the stack
+py() {
+  docker run --rm -i --user "$(id -u):$(id -g)" --network "${PY_NET:-bridge}" --cap-drop ALL \
+    -e PYTHONDONTWRITEBYTECODE=1 -e VERIFY_WAIT="${VERIFY_WAIT:-0}" -v "$PWD:/w" "$(image PYTHON_IMAGE)" python "/w/lib/$1.py" "${@:2}"
+}
+installed() { [ -f state/compose.env ] && [ -f state/done/installed ]; }
+need() { installed || die "nothing is installed here: $ME up"; }
+modules() { val COMPOSE_PROFILES state/compose.env | tr ',' ' '; }
+has() { case " $(modules) " in *" $1 "*) ;; *) return 1;; esac; }
+secret() { # KEY VALUE: into the secrets, replacing
+  { grep -v "^$1=" state/secrets.env || true; printf '%s=%s\n' "$1" "$2"; } > state/secrets.env.tmp
+  mv state/secrets.env.tmp state/secrets.env
+}
+lock() {
+  [ -z "${VIGIA_LOCKED:-}" ] || return 0
+  mkdir -p state
+  mkdir state/lock 2>/dev/null || die "another ./vigia is running (if not: rmdir state/lock)"
+  trap 'rmdir "$PWD/state/lock" 2>/dev/null || true' EXIT
+  export VIGIA_LOCKED=1
+}
+docker_ok() {
+  docker info >/dev/null 2>&1 || die "Docker does not answer for this user"
+  grep -qE '^v?(2\.(2[4-9]|[3-9][0-9])|[3-9]|[1-9][0-9])' <<<"$(docker compose version --short 2>/dev/null)" || die "Docker Compose 2.24 or newer is needed"
+}
+
+check() {
+  local bad=0 mem free p
+  docker_ok; echo "  ok   docker $(docker version -f '{{.Server.Version}}'), compose $(docker compose version --short)"
+  mem=$(($(docker info -f '{{.MemTotal}}') / 1048576))
+  if [ "$mem" -lt 1900 ]; then echo "  FAIL memory: $mem MB, 2 GB at least"; bad=1
+  elif [ "$mem" -lt 3700 ]; then echo "  warn memory: $mem MB, 4 GB is comfortable"; else echo "  ok   memory: $mem MB"; fi
+  free=$(($(df -Pk . | awk 'NR==2{print $4}') / 1048576))
+  if [ "$free" -lt 10 ]; then echo "  FAIL disk: $free GB free, 10 at least"; bad=1; else echo "  ok   disk: $free GB free"; fi
+  if ! installed; then
+    local addr; addr=$(val BIND_ADDRESS vigia.conf); addr=${addr:-0.0.0.0}
+    for p in "$addr:80" "$addr:443" "127.0.0.1:$(val POSTGRES_PORT vigia.conf | grep . || echo 15432)"; do
+      if docker run --rm -p "$p:80" "$(image BUSYBOX_IMAGE)" true >/dev/null 2>&1; then echo "  ok   port $p is free"; else echo "  FAIL port $p is taken"; bad=1; fi
+    done
+  fi
+  if grep -qE '^MODULES=.*monitora' vigia.conf 2>/dev/null && [ "$(uname -s)" = Linux ] && ! command -v crontab >/dev/null; then
+    echo "  FAIL cron: monitora measures from this machine's crontab (Debian: apt install cron)"; bad=1
+  fi
+  py check || bad=1
+  return $bad
+}
+
+validate() { # each app reads its own settings before anything restarts
+  local out
+  if has rastreia; then out=$(dc run --rm --no-deps -T rastreia config check /config/rastreia.yaml 2>&1) || die "config/rastreia/rastreia.yaml: $out"; fi
+  if has atualiza; then out=$(dc run --rm --no-deps -T atualiza config check /config/atualiza.yaml 2>&1) || die "config/atualiza/atualiza.yaml: $out"; fi
+}
+
+database() {
+  dc up -d --wait postgres
+  py setup sql | psql_ -d postgres >/dev/null
+}
+
+central_token() { # the setup token leaves the container's volume once, for state/setup.pat
+  [ -s state/setup.pat ] && return 0
+  dc run --rm --no-deps -T volumes-init cat /pat-admin/admin.pat > state/setup.pat.tmp
+  [ -s state/setup.pat.tmp ] || die "Zitadel made no setup token"
+  mv state/setup.pat.tmp state/setup.pat
+  dc run --rm --no-deps -T volumes-init rm -f /pat-admin/admin.pat
+}
+
+live() { # ORG MODULE: the id of the module's installation at the central panel, if there is one
+  dc exec -T centraliza /centraliza install list "$1" | awk -F'\t' -v m="$2" '$3==m && $5!="revoked" {print $1}'
+}
+tokens() { # an installation at the central panel for each module, and its token
+  local m org slug out t id
+  slug=$(val ORG_SLUG state/compose.env); org=$(sed -n 's/^ORG_NAME=//p' vigia.conf)
+  dc exec -T centraliza /centraliza org add "$slug" "$org" --central-id "$(sed -n 's/.*"org": "\([0-9]*\)".*/\1/p' state/central.json)" >/dev/null
+  for m in $(modules); do
+    [ -z "$(val "$(tr '[:lower:]' '[:upper:]' <<<"$m")_CENTRAL_TOKEN" state/secrets.env)" ] || continue
+    # its token is lost or refused: that installation ends (what it sent stays) and another begins
+    for id in $(live "$slug" "$m"); do dc exec -T centraliza /centraliza install revoke "$id" >/dev/null; done
+    out=$(dc exec -T centraliza /centraliza install add "$slug" "$m" "$m ($slug)")
+    t=$(grep -oE '^vo1_[A-Za-z0-9_-]+$' <<<"$out") || die "the central panel gave no token for $m"
+    secret "$(tr '[:lower:]' '[:upper:]' <<<"$m")_CENTRAL_TOKEN" "$t"
+    id=$(live "$slug" "$m")
+    dc exec -T centraliza /centraliza install url "$id" "https://$m.$(val DOMAIN state/compose.env)" >/dev/null
+    echo "  $m reports to the central panel"
+  done
+}
+
+runner() { # monitora run, on this host
+  has monitora || { [ ! -d monitora ] || uncron; return 0; }
+  local img id dsn cron want
+  if [ "$(uname -s)" != Linux ]; then echo "  monitora: this is not Linux, so nothing measures here (README > Monitora)"; return 0; fi
+  mkdir -p monitora; ln -sfn ../config/monitora monitora/config
+  img=$(image MONITORA_IMAGE)
+  if [ "$(cat monitora/.image 2>/dev/null)" != "$img" ]; then
+    id=$(docker create "$img"); docker cp -q "$id:/monitora" monitora/monitora.new; docker rm "$id" >/dev/null
+    chmod 700 monitora/monitora.new; mv monitora/monitora.new monitora/monitora; echo "$img" > monitora/.image
+  fi
+  dsn="postgres://monitora:$(val DB_MONITORA state/secrets.env)@127.0.0.1:$(val POSTGRES_PORT state/compose.env)/monitora?sslmode=disable"
+  { [ ! -f config/monitora-worker.env ] || cat config/monitora-worker.env
+    printf 'MONITORA_DB=%s\nVIGIA_CENTRAL_TOKEN=%s\n' "$dsn" "$(val MONITORA_CENTRAL_TOKEN state/secrets.env)"; } > monitora/worker.env
+  (cd monitora && SSL_CERT_DIR=../state/ca ./monitora config --dir . >/dev/null) || die "monitora refuses its settings: cd monitora && ./monitora config --dir ."
+  command -v crontab >/dev/null || die "no crontab on this machine (Debian: apt install cron)"
+  want=$(printf '%s\n' "*/20 * * * * cd '$PWD/monitora' && SSL_CERT_DIR=../state/ca ./monitora run --dir . >/dev/null 2>&1 $MARK" \
+                       "* * * * * cd '$PWD/monitora' && SSL_CERT_DIR=../state/ca ./monitora run --if-requested --dir . >/dev/null 2>&1 $MARK")
+  cron=$(crontab -l 2>/dev/null || true)
+  if [ "$(grep -F "$MARK" <<<"$cron")" != "$want" ]; then
+    { grep -vF "$MARK" <<<"$cron" | sed '/^$/d' || true; echo "$want"; } | crontab -
+    echo "  two lines in your crontab: monitora measures every 20 minutes"
+  fi
+  if [ ! -e state/done/monitora ]; then
+    if (cd monitora && SSL_CERT_DIR=../state/ca ./monitora run --dir . >/dev/null 2>&1); then touch state/done/monitora
+    else echo "  monitora's first round failed: see monitora/watch.log"; fi
+  fi
+}
+uncron() {
+  command -v crontab >/dev/null || return 0
+  if grep -qF "$MARK" <<<"$(crontab -l 2>/dev/null)"; then
+    crontab -l | grep -vF "$MARK" | crontab -
+    echo "  monitora's lines are out of your crontab"
+  fi
+}
+
+authority() { # TLS=internal: the apps have to trust the authority Caddy made
+  [ "$(val TLS state/compose.env)" = internal ] || { rm -f state/ca/vigia-local.crt; return 0; }
+  local i
+  for i in $(seq 1 30); do
+    if dc exec -T caddy cat /data/caddy/pki/authorities/local/root.crt > state/ca.tmp 2>/dev/null && [ -s state/ca.tmp ]; then
+      chmod 644 state/ca.tmp; mv state/ca.tmp state/ca/vigia-local.crt; return 0
+    fi
+    sleep 1
+  done
+  die "Caddy made no certificate authority: $ME logs caddy (waited ${i}s)"
+}
+
+up() {
+  docker_ok; lock
+  step "settings and secrets"
+  py setup prepare
+  local m
+  for m in monitora rastreia atualiza registra; do   # one you took out of MODULES stops; its data stays
+    has "$m" && continue
+    dc --profile "$m" rm -sf "$m" >/dev/null 2>&1
+    case $m in rastreia|atualiza) dc --profile "$m" rm -sf "$m-worker" >/dev/null 2>&1;; esac
+  done
+  dc pull -q --ignore-buildable
+  dc run --rm --no-deps -T volumes-init
+  step "database"
+  database
+  if [ ! -e state/done/zitadel-init ]; then dc run --rm --no-deps -T zitadel-init >/dev/null 2>&1 || die "Zitadel could not make its tables"; touch state/done/zitadel-init; fi
+  step "sign-in"
+  dc up -d --wait zitadel login caddy
+  authority
+  central_token
+  PY_NET=vigia_web py central < state/setup.pat
+  py setup prepare; py setup settings; py setup prepare
+  validate
+  step "central panel"
+  dc up -d --wait centraliza invites
+  tokens
+  py setup prepare
+  step "modules"
+  if has rastreia && [ ! -e state/done/rastreia ]; then
+    echo "  rastreia: recording what is already known, without alerting (it asks public sources; minutes)"
+    dc run --rm --no-deps -T rastreia-worker --init >state/rastreia-init.log 2>&1 || die "rastreia's first check failed: state/rastreia-init.log"
+    touch state/done/rastreia
+  fi
+  dc up -d --wait --remove-orphans
+  step "does it work?"
+  VERIFY_WAIT=${VERIFY_WAIT:-120} PY_NET=vigia_web py verify
+  runner
+  touch state/done/installed
+  write_first
+  echo; echo "Ready: https://$(val VIGIA_HOST state/compose.env)"
+  [ ! -e state/first-sign-in.txt ] || echo "Your first sign-in is in $PWD/state/first-sign-in.txt (delete it after)"
+}
+write_first() {
+  [ ! -e state/done/first ] || return 0
+  cat > state/first-sign-in.txt <<TXT
+https://$(val VIGIA_HOST state/compose.env)
+e-mail:   $(val ADMIN_EMAIL state/compose.env)
+password: $(val ADMIN_PASSWORD state/secrets.env)
+
+The sign-in asks for a new password and a second factor. Delete this file after.
+TXT
+  touch state/done/first
+}
+
+restart() {
+  need; lock
+  py setup prepare; validate
+  dc up -d --wait
+  runner
+}
+
+connect() {
+  need; lock
+  local m
+  PY_NET=vigia_web py central < state/setup.pat
+  for m in $(PY_NET=vigia_web py verify refused); do
+    echo "  $m: its token is not accepted, making another"
+    secret "$(tr '[:lower:]' '[:upper:]' <<<"$m")_CENTRAL_TOKEN" ""
+  done
+  tokens
+  py setup prepare
+  dc up -d --wait
+  runner
+  VERIFY_WAIT=30 PY_NET=vigia_web py verify
+}
+
+status() {
+  need
+  dc ps -a --format 'table {{.Service}}\t{{.Status}}'
+  echo; PY_NET=vigia_web py verify
+}
+
+DBS="zitadel centraliza monitora rastreia atualiza registra"
+VOLUMES="caddy pat-login centraliza monitora rastreia atualiza atualiza-worker registra"
+backup() {
+  need; lock
+  local to d; to=backups/$(date +%Y%m%d-%H%M%S); mkdir -p "$to.partial"
+  for d in $DBS; do
+    dc exec -T postgres pg_dump -U postgres -Fc "$d" > "$to.partial/$d.dump"
+    dc exec -T postgres pg_restore -l < "$to.partial/$d.dump" >/dev/null || die "$d: the copy can't be read"
+  done
+  # shellcheck disable=SC2086
+  dc run --rm --no-deps -T volumes-init tar -C / -cf - $VOLUMES > "$to.partial/volumes.tar"
+  tar --exclude state/lock -cf "$to.partial/files.tar" vigia.conf state config
+  tar -tf "$to.partial/volumes.tar" >/dev/null && tar -tf "$to.partial/files.tar" >/dev/null
+  cp state/versions "$to.partial/versions"
+  mv "$to.partial" "$to"
+  echo "backup in $PWD/$to"
+  echo "It holds every secret of the stack: keep a copy off this machine, encrypted."
+  BACKUP=$to
+}
+
+restore() {
+  local from=${1:-} yes=${2:-} f d ts answer; from=${from%/}
+  [ -n "$from" ] || die "which one? $ME restore backups/<date>"
+  for f in files.tar volumes.tar versions; do [ -s "$from/$f" ] || die "$from has no $f"; done
+  for d in $DBS; do [ -s "$from/$d.dump" ] || die "$from has no $d.dump"; done
+  docker_ok; lock; ts=$(date +%Y%m%d%H%M%S)
+  if installed; then
+    if [ "$yes" != --yes ]; then
+      printf 'This puts %s in place of what is running. What is here now is kept beside it. Type yes: ' "$from" >/dev/tty
+      read -r answer </dev/tty; [ "$answer" = yes ] || die "nothing changed"
+    fi
+    dc stop -t 60
+    mkdir "state.before-$ts"   # what is here now moves aside; the lock stays
+    find state -mindepth 1 -maxdepth 1 ! -name lock -exec mv {} "state.before-$ts/" \;
+    mv config "config.before-$ts"; cp vigia.conf "state.before-$ts/"
+  fi
+  tar -xf "$from/files.tar"
+  py setup prepare
+  dc run --rm --no-deps -T volumes-init tar -C / -xf - < "$from/volumes.tar"
+  database
+  for d in $DBS; do
+    if [ "$(psql_ -d "$d" -Atc "SELECT count(*) FROM pg_tables WHERE schemaname NOT IN ('pg_catalog','information_schema')")" = 0 ]; then
+      psql_ -d postgres -c "DROP DATABASE $d"   # empty: nothing to keep
+    else
+      psql_ -d postgres -c "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname='$d'" >/dev/null
+      psql_ -d postgres -c "ALTER DATABASE $d RENAME TO ${d}_before_$ts"
+    fi
+    psql_ -d postgres -c "CREATE DATABASE $d OWNER $d" -c "REVOKE CONNECT ON DATABASE $d FROM PUBLIC"
+    dc exec -T postgres pg_restore -U postgres --exit-on-error -d "$d" < "$from/$d.dump"
+    echo "  $d"
+  done
+  up
+}
+
+upgrade() {
+  need; lock
+  if cmp -s versions state/versions; then echo "already on these versions (git pull brings new ones)"; return 0; fi
+  local a b; a=$(image POSTGRES_IMAGE); b=$(val POSTGRES_IMAGE versions)
+  [ "${a%%[-@]*}" = "${b%%[-@]*}" ] || die "a new major version of PostgreSQL needs its own steps: see README > Upgrade"
+  diff state/versions versions | sed -n 's/^> /  /p' || true
+  backup
+  cp versions state/versions
+  if ( VIGIA_LOCKED=1 "$ME" up ); then echo "upgraded; the way back is $BACKUP"; return 0; fi
+  echo "the new versions did not work: going back" >&2
+  VIGIA_LOCKED=1 "$ME" restore "$BACKUP" --yes
+  die "the upgrade failed and the stack is back as it was ($BACKUP)"
+}
+
+smtp_password() {
+  local p; printf 'Password of the mail account (it does not show): ' >/dev/tty; IFS= read -rs p </dev/tty; echo >/dev/tty
+  [ -n "$p" ] || die "empty: nothing changed"
+  mkdir -p state; [ -f state/secrets.env ] || : > state/secrets.env
+  secret SMTP_PASSWORD "$p"; echo "kept in state/secrets.env. Now: $ME check"
+}
+
+case "${1:-}" in
+  check|up|status|connect|restart|backup|upgrade) [ $# = 1 ] || { usage; exit 2; }; "$1" ;;
+  restore) restore "${2:-}" "${3:-}" ;;
+  smtp-password) smtp_password ;;
+  logs) need; dc logs --tail 80 ${2:+"$2"} ;;
+  -h|--help|help) usage ;;
+  *) usage >&2; exit 2 ;;
+esac

@@ -1,0 +1,13 @@
+# The images `./vigia up` installs, tested together. `./vigia upgrade` moves an installation to
+# the versions in this file (git pull brings new ones). Pinned: never "latest".
+CENTRALIZA_IMAGE=registry.gutocarvalho.net/images/centraliza:1.15.1-4265
+MONITORA_IMAGE=registry.gutocarvalho.net/images/monitora:4.6.2-4263
+RASTREIA_IMAGE=registry.gutocarvalho.net/images/rastreia:1.6.2-4264
+ATUALIZA_IMAGE=registry.gutocarvalho.net/images/atualiza:1.7.0-4266
+REGISTRA_IMAGE=registry.gutocarvalho.net/images/registra:1.8.0-4272
+ZITADEL_IMAGE=ghcr.io/zitadel/zitadel:v4.22.1
+ZITADEL_LOGIN_IMAGE=ghcr.io/zitadel/zitadel-login:v4.22.1
+POSTGRES_IMAGE=postgres:17-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325
+CADDY_IMAGE=caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
+BUSYBOX_IMAGE=busybox:1.38@sha256:850f8d5ddea5167d5818f023fbbf809d9dcffc9d3c844e597e26b27b401ab7d5
+PYTHON_IMAGE=python:3.13-alpine@sha256:2dafa4c95926379dcc636436837cce19e084c7c42cf65f141e011529febca06e

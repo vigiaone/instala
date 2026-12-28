@@ -1,0 +1,34 @@
+{
+	admin off
+	email {$ADMIN_EMAIL}
+	{$CADDY_GLOBAL}
+}
+
+(common) {
+	header Strict-Transport-Security "max-age=31536000"
+	encode gzip
+}
+
+{$LOGIN_HOST} {
+	import common
+	# metrics and probes of the sign-in are not for the internet
+	handle /debug/* {
+		respond 404
+	}
+	handle / {
+		redir /ui/v2/login/ 302
+	}
+	handle /ui/v2/login* {
+		reverse_proxy login:3000
+	}
+	handle {
+		reverse_proxy h2c://zitadel:8080
+	}
+}
+
+{$VIGIA_HOST} {
+	import common
+	reverse_proxy centraliza:8080
+}
+
+import /etc/caddy/modules/*.caddy

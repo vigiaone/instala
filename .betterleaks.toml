@@ -1,0 +1,3 @@
+# Never leave this file empty: an empty config has no rules, so the secret gate passes on anything.
+[extend]
+useDefault = true

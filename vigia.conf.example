@@ -1,0 +1,38 @@
+# vigia.conf: what `./vigia` needs to know. Copy to vigia.conf and fill it in.
+# KEY=value, one per line; nothing here is run as a script. No secret goes here: the mail
+# password is stored with `./vigia smtp-password`, and the rest is made on this machine.
+
+# Every panel gets a name under this domain: vigia.<DOMAIN> (the central panel), login.<DOMAIN>
+# (the sign-in), monitora.<DOMAIN>... One wildcard DNS record (*.<DOMAIN>) to this machine is enough.
+DOMAIN=example.org
+
+# The first administrator, and who Let's Encrypt writes to
+ADMIN_EMAIL=ana@example.org
+ADMIN_NAME=Ana Souza
+
+# Your organization: a short name for the addresses (a-z, 0-9, -) and its full name
+ORG_SLUG=example
+ORG_NAME=Example
+
+# The modules to install, separated by spaces: monitora rastreia atualiza registra
+MODULES=monitora rastreia atualiza registra
+
+# en or pt, and the time zone of the pages and schedules
+LANGUAGE=en
+TIMEZONE=UTC
+
+# Mail, for invitations and password resets (STARTTLS). Without SMTP_HOST everything works
+# except those two.
+SMTP_HOST=
+SMTP_PORT=587
+SMTP_USER=
+SMTP_FROM=
+
+# acme: certificates from Let's Encrypt (ports 80 and 443 open to the internet)
+# internal: a certificate authority of this machine, for a private network or a test
+TLS=acme
+
+# Rarely changed
+BIND_ADDRESS=0.0.0.0
+SUBNET=172.31.250.0/24
+POSTGRES_PORT=15432

@@ -1,0 +1,341 @@
+# The whole stack on one machine. Run it through ./vigia, which writes what this file reads:
+# state/compose.env (names and images, no secret), state/env/*.env (each service's own secrets)
+# and config/<app>/ (each app's settings, yours to edit). The label vigia.config is the settings'
+# hash: an edited file makes compose start that app again.
+#
+# Only Caddy listens to the outside. Inside the network Caddy also answers by the public names,
+# so an app reaches the sign-in and the central panel by the same https address a browser uses.
+name: vigia
+
+x-app: &app
+  restart: unless-stopped
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  networks: [web, db]
+  # the image's own check, asked often while the app starts
+  healthcheck: {interval: 30s, timeout: 5s, retries: 3, start_period: 30s, start_interval: 2s}
+x-ca: &ca
+  # extra certificate authorities, besides the public ones the image has: this machine's own with
+  # TLS=internal, or your company's (put its .crt in state/ca)
+  SSL_CERT_DIR: /ca
+
+services:
+  postgres:
+    image: ${POSTGRES_IMAGE}
+    restart: unless-stopped
+    env_file: state/env/postgres.env
+    volumes: ["postgres:/var/lib/postgresql/data"]
+    networks: [db, dbport]
+    ports: ["127.0.0.1:${POSTGRES_PORT}:5432"]   # monitora's runner, on this host
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  caddy:
+    image: ${CADDY_IMAGE}
+    labels: {vigia.config: "${HASH_CADDY:-}"}
+    restart: unless-stopped
+    environment:
+      ADMIN_EMAIL: ${ADMIN_EMAIL}
+      CADDY_GLOBAL: ${CADDY_GLOBAL}
+      LOGIN_HOST: ${LOGIN_HOST}
+      VIGIA_HOST: ${VIGIA_HOST}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./state/caddy:/etc/caddy/modules:ro
+      - caddy:/data
+    tmpfs: ["/config"]
+    read_only: true
+    cap_drop: [ALL]
+    cap_add: [NET_BIND_SERVICE]
+    security_opt: ["no-new-privileges:true"]
+    ports:
+      - "${BIND_ADDRESS}:80:80"
+      - "${BIND_ADDRESS}:443:443"
+      - "${BIND_ADDRESS}:443:443/udp"
+    networks:
+      web:
+        aliases:
+          - ${LOGIN_HOST}
+          - ${VIGIA_HOST}
+          - monitora.${DOMAIN}
+          - rastreia.${DOMAIN}
+          - atualiza.${DOMAIN}
+          - registra.${DOMAIN}
+
+  # the volumes the apps write to belong to their users (`run` by ./vigia up)
+  volumes-init:
+    image: ${BUSYBOX_IMAGE}
+    profiles: [setup]
+    command: ["sh", "-c", "chown 1000:1000 /pat-admin /pat-login && chmod 0700 /pat-admin /pat-login && chown 65532:65532 /centraliza /monitora /rastreia /atualiza /atualiza-worker /registra"]
+    network_mode: none
+    volumes:
+      - pat-admin:/pat-admin
+      - pat-login:/pat-login
+      - centraliza:/centraliza
+      - monitora:/monitora
+      - rastreia:/rastreia
+      - atualiza:/atualiza
+      - atualiza-worker:/atualiza-worker
+      - registra:/registra
+
+  # Zitadel's schema, once, on its empty database
+  zitadel-init:
+    image: ${ZITADEL_IMAGE}
+    profiles: [setup]
+    user: "1000:1000"
+    command: init zitadel
+    env_file: state/env/zitadel.env
+    networks: [db]
+
+  zitadel:
+    image: ${ZITADEL_IMAGE}
+    restart: unless-stopped
+    user: "1000:1000"
+    command: start-from-setup --masterkeyFromEnv
+    env_file: state/env/zitadel.env
+    environment:
+      ZITADEL_PORT: 8080
+      ZITADEL_EXTERNALDOMAIN: ${LOGIN_HOST}
+      ZITADEL_EXTERNALPORT: 443
+      ZITADEL_EXTERNALSECURE: "true"
+      ZITADEL_TLS_ENABLED: "false"   # TLS ends at Caddy
+      # first start only (empty database); later changes go through the console
+      ZITADEL_FIRSTINSTANCE_INSTANCENAME: vigia
+      ZITADEL_FIRSTINSTANCE_DEFAULTLANGUAGE: ${LANGUAGE}
+      ZITADEL_FIRSTINSTANCE_ORG_NAME: vigia
+      ZITADEL_FIRSTINSTANCE_ORG_HUMAN_USERNAME: ${ADMIN_EMAIL}
+      ZITADEL_FIRSTINSTANCE_ORG_HUMAN_FIRSTNAME: ${ADMIN_FIRST}
+      ZITADEL_FIRSTINSTANCE_ORG_HUMAN_LASTNAME: ${ADMIN_LAST}
+      ZITADEL_FIRSTINSTANCE_ORG_HUMAN_EMAIL_ADDRESS: ${ADMIN_EMAIL}
+      ZITADEL_FIRSTINSTANCE_ORG_HUMAN_EMAIL_VERIFIED: "true"
+      ZITADEL_FIRSTINSTANCE_ORG_HUMAN_PASSWORDCHANGEREQUIRED: "true"
+      ZITADEL_FIRSTINSTANCE_ORG_MACHINE_MACHINE_USERNAME: setup
+      ZITADEL_FIRSTINSTANCE_ORG_MACHINE_MACHINE_NAME: setup
+      ZITADEL_FIRSTINSTANCE_ORG_MACHINE_PAT_EXPIRATIONDATE: "2099-01-01T00:00:00Z"
+      ZITADEL_FIRSTINSTANCE_PATPATH: /pat-admin/admin.pat
+      ZITADEL_FIRSTINSTANCE_LOGINCLIENTPATPATH: /pat-login/login-client.pat
+      ZITADEL_FIRSTINSTANCE_ORG_LOGINCLIENT_MACHINE_USERNAME: login-client
+      ZITADEL_FIRSTINSTANCE_ORG_LOGINCLIENT_MACHINE_NAME: login v2
+      ZITADEL_FIRSTINSTANCE_ORG_LOGINCLIENT_PAT_EXPIRATIONDATE: "2099-01-01T00:00:00Z"
+      ZITADEL_DEFAULTINSTANCE_LOGINPOLICY_ALLOWREGISTER: "false"
+      ZITADEL_DEFAULTINSTANCE_LOGINPOLICY_FORCEMFA: "true"
+      ZITADEL_DEFAULTINSTANCE_LOGINPOLICY_FORCEMFALOCALONLY: "false"
+      ZITADEL_DEFAULTINSTANCE_FEATURES_LOGINV2_REQUIRED: "true"
+      ZITADEL_DEFAULTINSTANCE_FEATURES_LOGINV2_BASEURI: https://${LOGIN_HOST}/ui/v2/login/
+      ZITADEL_OIDC_DEFAULTLOGINURLV2: https://${LOGIN_HOST}/ui/v2/login/login?authRequest=
+      ZITADEL_OIDC_DEFAULTLOGOUTURLV2: https://${LOGIN_HOST}/ui/v2/login/logout?post_logout_redirect=
+      ZITADEL_SAML_DEFAULTLOGINURLV2: https://${LOGIN_HOST}/ui/v2/login/login?samlRequest=
+      ZITADEL_DEFAULTINSTANCE_DOMAINPOLICY_SMTPSENDERADDRESSMATCHESINSTANCEDOMAIN: "false"
+    volumes:
+      - pat-admin:/pat-admin
+      - pat-login:/pat-login
+    read_only: true
+    tmpfs: ["/tmp:size=32m"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    networks: [web, db]
+    depends_on:
+      postgres: {condition: service_healthy}
+    healthcheck:
+      test: ["CMD", "/app/zitadel", "ready"]
+      interval: 5s
+      retries: 40
+      start_period: 30s
+
+  login:
+    image: ${ZITADEL_LOGIN_IMAGE}
+    restart: unless-stopped
+    user: "1000:1000"   # reads only its own token, written by zitadel as 1000
+    env_file: state/env/login.env
+    environment:
+      ZITADEL_API_URL: http://zitadel:8080
+      NEXT_PUBLIC_BASE_PATH: /ui/v2/login
+      ZITADEL_SERVICE_USER_TOKEN_FILE: /pat-login/login-client.pat
+      CUSTOM_REQUEST_HEADERS: Host:${LOGIN_HOST},X-Forwarded-Proto:https
+    volumes: ["pat-login:/pat-login:ro"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    networks: [web]
+    depends_on:
+      zitadel: {condition: service_healthy}
+
+  centraliza:
+    <<: *app
+    image: ${CENTRALIZA_IMAGE}
+    labels: {vigia.config: "${HASH_CENTRALIZA:-}"}
+    env_file: state/env/centraliza.env
+    environment:
+      <<: *ca
+      CENTRALIZA_DATA_DIR: /data
+      CENTRALIZA_CONFIG: /config/centraliza.yaml
+    volumes:
+      - centraliza:/data
+      - ./config/centraliza:/config:ro
+      - ./state/ca:/ca:ro
+    mem_limit: 256m
+    depends_on:
+      postgres: {condition: service_healthy}
+
+  # invitations: the only app that holds a token able to change the sign-in
+  invites:
+    <<: *app
+    image: ${CENTRALIZA_IMAGE}
+    labels: {vigia.config: "${HASH_CENTRALIZA:-}"}
+    command: ["invites"]
+    env_file: state/env/invites.env
+    environment:
+      <<: *ca
+      CENTRALIZA_LISTEN: ":8080"
+      CENTRALIZA_CONFIG: /config/centraliza.yaml
+    volumes:
+      - ./config/centraliza:/config:ro
+      - ./state/ca:/ca:ro
+    mem_limit: 64m
+    networks: [web]   # never the database
+
+  # monitora's panel. `monitora run`, which measures, is on the host: it uses ssh keys, which
+  # never go into a container (./vigia up puts it in ./monitora and in the crontab)
+  monitora:
+    <<: *app
+    image: ${MONITORA_IMAGE}
+    labels: {vigia.config: "${HASH_MONITORA:-}"}
+    profiles: [monitora]
+    env_file: state/env/monitora.env
+    environment:
+      <<: *ca
+      MONITORA_CONFIG: /config/monitora.yaml
+    volumes:
+      - monitora:/data/db
+      - ./config/monitora:/config:ro
+      - ./state/ca:/ca:ro
+    mem_limit: 128m
+    depends_on:
+      postgres: {condition: service_healthy}
+
+  rastreia:
+    <<: *app
+    image: ${RASTREIA_IMAGE}
+    labels: {vigia.config: "${HASH_RASTREIA:-}"}
+    profiles: [rastreia]
+    command: ["serve"]
+    env_file: state/env/rastreia.env
+    environment:
+      <<: *ca
+      RASTREIA_DATA: /data
+      RASTREIA_CONFIG: /config/rastreia.yaml
+    volumes:
+      - rastreia:/data
+      - ./config/rastreia:/config:ro
+      - ./state/ca:/ca:ro
+    tmpfs: ["/tmp:size=32m"]
+    mem_limit: 128m
+    depends_on:
+      postgres: {condition: service_healthy}
+
+  rastreia-worker:
+    <<: *app
+    image: ${RASTREIA_IMAGE}
+    labels: {vigia.config: "${HASH_RASTREIA:-}"}
+    profiles: [rastreia]
+    command: ["worker"]
+    stop_grace_period: 10m
+    healthcheck: {disable: true}
+    env_file: state/env/rastreia-worker.env
+    environment:
+      <<: *ca
+      RASTREIA_CONFIG: /config/rastreia.yaml
+    volumes:
+      - ./config/rastreia:/config:ro
+      - ./state/ca:/ca:ro
+    tmpfs: ["/tmp:size=32m"]
+    mem_limit: 256m
+    depends_on:
+      postgres: {condition: service_healthy}
+
+  atualiza:
+    <<: *app
+    image: ${ATUALIZA_IMAGE}
+    labels: {vigia.config: "${HASH_ATUALIZA:-}"}
+    profiles: [atualiza]
+    command: ["serve"]
+    env_file: state/env/atualiza.env
+    environment:
+      <<: *ca
+      ATUALIZA_CONFIG: /config/atualiza.yaml
+      ATUALIZA_AUDIT_DIR: /audit
+    volumes:
+      - atualiza:/audit
+      - ./config/atualiza:/config:ro
+      - ./state/ca:/ca:ro
+    mem_limit: 256m
+    healthcheck:
+      test: ["CMD", "/atualiza", "serve", "-healthcheck"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+    depends_on:
+      postgres: {condition: service_healthy}
+
+  atualiza-worker:
+    <<: *app
+    image: ${ATUALIZA_IMAGE}
+    labels: {vigia.config: "${HASH_ATUALIZA:-}"}
+    profiles: [atualiza]
+    command: ["worker"]
+    stop_grace_period: 10m
+    healthcheck: {disable: true}
+    env_file: state/env/atualiza-worker.env
+    environment:
+      <<: *ca
+      ATUALIZA_CONFIG: /config/atualiza.yaml
+      ATUALIZA_DATA: /data
+    volumes:
+      - atualiza-worker:/data
+      - ./config/atualiza:/config:ro
+      - ./state/ca:/ca:ro
+      - ./config/atualiza-ssh:/ssh:ro   # the ssh source's own key and known_hosts, if you use it
+    mem_limit: 256m
+    depends_on:
+      postgres: {condition: service_healthy}
+
+  registra:
+    <<: *app
+    image: ${REGISTRA_IMAGE}
+    labels: {vigia.config: "${HASH_REGISTRA:-}"}
+    profiles: [registra]
+    env_file: state/env/registra.env
+    environment:
+      <<: *ca
+      REGISTRA_DATA_DIR: /data
+      REGISTRA_CONFIG: /config/registra.yaml
+    volumes:
+      - registra:/data
+      - ./config/registra:/config:ro
+      - ./state/ca:/ca:ro
+    mem_limit: 128m
+    depends_on:
+      postgres: {condition: service_healthy}
+
+networks:
+  web:
+    ipam:
+      config: [{subnet: "${SUBNET}"}]
+  db:
+    internal: true
+  dbport:   # only so that PostgreSQL can publish on 127.0.0.1
+
+volumes:
+  postgres:
+  caddy:
+  pat-admin:
+  pat-login:
+  centraliza:
+  monitora:
+  rastreia:
+  atualiza:
+  atualiza-worker:
+  registra:
