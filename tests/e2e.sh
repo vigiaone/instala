@@ -15,7 +15,7 @@ end() {
   [ $rc = 0 ] || { echo "--- last output"; tail -40 "$D/out" 2>/dev/null || true; }
   if [ -n "${KEEP:-}" ]; then echo "kept in $D"; exit $rc; fi
   docker compose --env-file state/compose.env -f compose.yml --profile '*' down -v --remove-orphans >/dev/null 2>&1 || true
-  if command -v crontab >/dev/null && grep -qF "$D/monitora" <<<"$(crontab -l 2>/dev/null)"; then crontab -l | grep -vF "$D/monitora" | crontab -; fi
+  if command -v crontab >/dev/null && grep -qF "$D/monitora" <<<"$(crontab -l 2>/dev/null)"; then crontab -l | { grep -vF "$D/monitora" || true; } | crontab -; fi
   rm -rf "$D"; exit $rc
 }
 trap end EXIT
@@ -99,6 +99,7 @@ sed -i.bak 's/^MODULES=.*/MODULES=registra/' vigia.conf; rm vigia.conf.bak
 run up || fail "up with one module"
 [ "$(ids | cut -d' ' -f1 | tr '\n' ' ')" = "caddy centraliza invites login postgres registra zitadel " ] || fail "left running: $(ids)"
 docker volume inspect vigia_rastreia >/dev/null || fail "the module's data is gone"
+! command -v crontab >/dev/null || ! grep -qF "$D/monitora" <<<"$(crontab -l 2>/dev/null)" || fail "monitora is still in the crontab"
 ok "a module taken out stops and keeps its data"
 
 while IFS='=' read -r k v; do

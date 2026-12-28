@@ -140,7 +140,7 @@ runner() { # monitora run, on this host
 uncron() {
   command -v crontab >/dev/null || return 0
   if grep -qF "$MARK" <<<"$(crontab -l 2>/dev/null)"; then
-    crontab -l | grep -vF "$MARK" | crontab -
+    crontab -l | { grep -vF "$MARK" || true; } | crontab -   # nothing left is not an error
     echo "  monitora's lines are out of your crontab"
   fi
 }
