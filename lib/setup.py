@@ -301,8 +301,8 @@ trusted_proxies: ["{c['SUBNET']}"]
     texts |= {
         "fareja": more("fareja", """# The forges to look at. Each needs a read-only token of an administrator, in
 # config/fareja-worker.env under the name token_env gives:
-#   gitlab: read_api, read_repository
-#   forgejo: read:admin, read:repository, read:user, read:organization
+# (GitLab: read_api and read_repository. Forgejo: read:admin, read:repository, read:user and
+# read:organization.) Put yours in place of the [], like this:
 forges: []
 #  - name: gitlab
 #    kind: gitlab                     # gitlab | forgejo
@@ -335,11 +335,11 @@ scanner:
 # config/atende-worker.env, under the name token_env gives; without one GitHub hides the security alerts.
 # gitlab:
 #   url: https://gitlab.example.org
-sources: []
+sources: []   # put yours in place of the [], like this:
 #  - name: github
 #    kind: github                     # github | forgejo (with url:)
 #    token_env: ATENDE_GITHUB_TOKEN
-repos: []
+repos: []     # and here
 #  - name: app
 #    gitlab: group/app
 #    mirrors: {github: example/app}
