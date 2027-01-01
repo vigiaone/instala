@@ -1,18 +1,18 @@
 # The images `./vigia up` installs, tested together. `./vigia upgrade` moves an installation to
 # the versions in this file (git pull brings new ones). Pinned: never "latest".
-CENTRALIZA_IMAGE=registry.gutocarvalho.net/images/centraliza:1.15.1-4265
-MONITORA_IMAGE=registry.gutocarvalho.net/images/monitora:4.6.2-4263
-RASTREIA_IMAGE=registry.gutocarvalho.net/images/rastreia:1.6.2-4264
-ATUALIZA_IMAGE=registry.gutocarvalho.net/images/atualiza:1.7.0-4266
-REGISTRA_IMAGE=registry.gutocarvalho.net/images/registra:1.8.0-4272
-FAREJA_IMAGE=registry.gutocarvalho.net/images/fareja:0.10.2-4270
-INSPECIONA_IMAGE=registry.gutocarvalho.net/images/inspeciona:0.6.2-4269
-VALIDA_IMAGE=registry.gutocarvalho.net/images/valida:0.3.2-4268
-VALIDA_SCANNER_IMAGE=registry.gutocarvalho.net/images/valida-scanner:0.3.2-4268
-ATENDE_IMAGE=registry.gutocarvalho.net/images/atende:0.6.2-4271
-ZITADEL_IMAGE=ghcr.io/zitadel/zitadel:v4.22.1
-ZITADEL_LOGIN_IMAGE=ghcr.io/zitadel/zitadel-login:v4.22.1
+CENTRALIZA_IMAGE=registry.gutocarvalho.net/images/centraliza:1.18.1-4852
+MONITORA_IMAGE=registry.gutocarvalho.net/images/monitora:4.9.3-4844
+RASTREIA_IMAGE=registry.gutocarvalho.net/images/rastreia:1.8.1-4859
+ATUALIZA_IMAGE=registry.gutocarvalho.net/images/atualiza:1.9.1-4848
+REGISTRA_IMAGE=registry.gutocarvalho.net/images/registra:1.9.1-4845
+FAREJA_IMAGE=registry.gutocarvalho.net/images/fareja:0.11.1-4846
+INSPECIONA_IMAGE=registry.gutocarvalho.net/images/inspeciona:0.8.1-4851
+VALIDA_IMAGE=registry.gutocarvalho.net/images/valida:0.4.1-4850
+VALIDA_SCANNER_IMAGE=registry.gutocarvalho.net/images/valida-scanner:0.4.1-4850
+ATENDE_IMAGE=registry.gutocarvalho.net/images/atende:0.7.1-4849
+ZITADEL_IMAGE=ghcr.io/zitadel/zitadel:v4.23.2
+ZITADEL_LOGIN_IMAGE=ghcr.io/zitadel/zitadel-login:v4.23.2
 POSTGRES_IMAGE=postgres:17-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325
 CADDY_IMAGE=caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
 BUSYBOX_IMAGE=busybox:1.38@sha256:850f8d5ddea5167d5818f023fbbf809d9dcffc9d3c844e597e26b27b401ab7d5
-PYTHON_IMAGE=python:3.13-alpine@sha256:2dafa4c95926379dcc636436837cce19e084c7c42cf65f141e011529febca06e
+PYTHON_IMAGE=python:3.15-alpine@sha256:13776e2caf0d34b5e76aedb7cec8682d4912b694e2cfda15ec7391124c1d211b
